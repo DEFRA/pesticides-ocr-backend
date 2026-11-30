@@ -11,7 +11,10 @@ const REPOSITORY_OWNED_COLLECTIONS = [
   'AUDIT_HISTORY_COLLECTION'
 ]
 
-// Matches the collection names behind those constants, for .collection('…')
+// Matches the collection names behind those constants, for .collection('…'):
+// ocr-registration, ocr-registration_history, ocr-registration-access and
+// audit_history (the ocr-registration prefix also covers any future
+// ocr-registration* collection)
 const REPOSITORY_OWNED_NAMES = '/^(ocr-registration|audit_history)/'
 
 // The only places allowed to touch the driver or those collections directly:
@@ -43,7 +46,12 @@ export const repositoryBoundary = {
         })),
         patterns: [
           {
-            group: ['**/constants/collections.js'],
+            group: ['mongodb/**', 'mongo-locks/**'],
+            message:
+              'Access MongoDB through src/repositories (or src/plugins/mongodb.js), not directly.'
+          },
+          {
+            group: ['**/collections.js'],
             importNames: REPOSITORY_OWNED_COLLECTIONS,
             message:
               'Registration collections are owned by src/repositories; use request.registrations instead.'
@@ -59,7 +67,7 @@ export const repositoryBoundary = {
           'Registration collections are owned by src/repositories; use request.registrations instead.'
       },
       {
-        selector: `ImportExpression[source.value=/^(mongodb|mongo-locks)$|collections\\.js$/]`,
+        selector: `ImportExpression:matches([source.value=/^(mongodb|mongo-locks)(\\/|$)|collections\\.js$/], [source.expressions.length=0][source.quasis.0.value.cooked=/^(mongodb|mongo-locks)(\\/|$)|collections\\.js$/])`,
         message:
           'Import the MongoDB driver and collection names statically, so the boundary rules can check them.'
       }

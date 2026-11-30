@@ -35,6 +35,15 @@ describe('repository data-access boundary', () => {
     )
   })
 
+  test('a sibling-relative import of the collections module is rejected', async () => {
+    const code =
+      "import { OCR_REGISTRATION_COLLECTION } from './collections.js'\nexport { OCR_REGISTRATION_COLLECTION }\n"
+
+    expect(await lint('src/common/constants/index.js', code)).toContain(
+      'no-restricted-imports'
+    )
+  })
+
   test('application code cannot import the MongoDB driver', async () => {
     const code =
       "import { MongoClient } from 'mongodb'\nexport { MongoClient }\n"
@@ -64,6 +73,14 @@ describe('repository data-access boundary', () => {
     [
       'mongo-locks import',
       "import { LockManager } from 'mongo-locks'\nexport { LockManager }\n"
+    ],
+    [
+      'mongodb subpath import',
+      "import { Collection } from 'mongodb/lib/collection.js'\nexport { Collection }\n"
+    ],
+    [
+      'mongo-locks subpath import',
+      "import { LockManager } from 'mongo-locks/lib/index.js'\nexport { LockManager }\n"
     ]
   ])('a %s is rejected', async (_, code) => {
     expect(await lint('src/services/search/search.js', code)).toContain(
@@ -92,11 +109,23 @@ describe('repository data-access boundary', () => {
   test.each([
     "import('mongodb')",
     "import('mongo-locks')",
-    "import('../../common/constants/collections.js')"
+    "import('mongodb/lib/collection.js')",
+    "import('../../common/constants/collections.js')",
+    'import(`mongodb`)',
+    'import(`mongo-locks`)',
+    'import(`#/common/constants/collections.js`)'
   ])('a dynamic %s is rejected', async (call) => {
     const code = `export const load = () => ${call}\n`
 
     expect(await lint('src/services/search/search.js', code)).toContain(
+      'no-restricted-syntax'
+    )
+  })
+
+  test('a dynamic import with an interpolated path is not flagged', async () => {
+    const code = `export const load = (x) => import(\`mongodb\${x}\`)\n`
+
+    expect(await lint('src/services/search/search.js', code)).not.toContain(
       'no-restricted-syntax'
     )
   })
