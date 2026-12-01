@@ -53,6 +53,25 @@ export function recordVerifyRejected({ journeyId, email, code }) {
   countEmailVerification(METRICS.REJECTED, { outcome: code })
 }
 
+// Audits and counts a verification once it's final. Exported so the route can
+// call it itself rather than verifyLinkToken doing it automatically: when a
+// reference is supplied, the token is consumed before access is granted, and
+// a failed grant restores the link so the applicant can retry (see
+// email-verifications.js). Emitting here, only once a reference-based
+// verification has actually resulted in access, keeps one real success from
+// being recorded twice when a restore-then-retry happens — and keeps
+// "verified" meaning "the applicant has access", not merely "the token was
+// consumed". No-reference verifications have nothing to wait for, so the
+// route calls this immediately after verifyLinkToken resolves.
+export function recordVerified({ journeyId, email, sameJourney }) {
+  auditEmailVerification(EMAIL_VERIFICATION_VERIFIED, {
+    journeyId,
+    email,
+    sameJourney
+  })
+  countEmailVerification(METRICS.VERIFIED)
+}
+
 // Derives a stable external-user "subject" from a verified email address —
 // an HMAC, like the rate-limit keys, so the raw address is never carried on
 // credentials, but the same address always maps to the same subject (needed
@@ -73,6 +92,11 @@ function subjectForEmail(email) {
 // after verification — proving control of an inbox is not, by itself,
 // entitlement to any particular registration (completion ticket AC1). It must
 // never be put on a response payload or a token claim.
+//
+// Does NOT itself audit or count a success: the link being consumed here is
+// not yet a final outcome when a reference is supplied (see
+// grantAccessAndIssueToken in email-verifications.js), so the caller records
+// it via recordVerified once it actually is.
 export async function verifyLinkToken(db, { token, journeyId }) {
   const tokenHash = hashLinkToken(token)
   const now = new Date()
@@ -86,17 +110,13 @@ export async function verifyLinkToken(db, { token, journeyId }) {
       { journeyId: verified.journeyId, sameJourney: verifiedSameJourney },
       'Email verification link verified'
     )
-    auditEmailVerification(EMAIL_VERIFICATION_VERIFIED, {
-      journeyId: verified.journeyId,
-      email: verified.email,
-      sameJourney: verifiedSameJourney
-    })
-    countEmailVerification(METRICS.VERIFIED)
     return {
       verified: true,
       sameJourney: verifiedSameJourney,
+      journeyId: verified.journeyId,
       subject: subjectForEmail(verified.email),
-      email: verified.email
+      email: verified.email,
+      verifiedAt: verified.verifiedAt
     }
   }
 
