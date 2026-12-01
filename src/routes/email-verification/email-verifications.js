@@ -37,6 +37,7 @@ import {
 import { LIMITS } from '#/services/email-verification/rate-limiter.js'
 import { requestVerificationLink } from '#/services/email-verification/request-link.js'
 import {
+  recordVerified,
   recordVerifyRejected,
   verifyLinkToken
 } from '#/services/email-verification/verify-link.js'
@@ -326,6 +327,20 @@ export const emailVerifications = [
         throw verifyRejectedError(result)
       }
 
+      // Without a reference there's nothing left to fail, so the
+      // verification is final and recorded immediately. With a reference,
+      // recording waits until access is actually granted below: the token
+      // being consumed here is not yet a final outcome, since a failed grant
+      // restores it to pending for a retry — recording now would double-count
+      // one real success as two (see verify-link.js).
+      if (!reference) {
+        recordVerified({
+          journeyId: result.journeyId,
+          email: result.email,
+          sameJourney: result.sameJourney
+        })
+      }
+
       // Only when the applicant is verifying to come back to an existing
       // registration (reference supplied) is access granted and a token
       // issued — a brand-new submission still gets no session/token
@@ -336,6 +351,11 @@ export const emailVerifications = [
           externalAccessToken = await grantAccessAndIssueToken(request, {
             reference,
             result
+          })
+          recordVerified({
+            journeyId: result.journeyId,
+            email: result.email,
+            sameJourney: result.sameJourney
           })
         } catch (error) {
           // Anything failing after the link was consumed (a lost race on the
