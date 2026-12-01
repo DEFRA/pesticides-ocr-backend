@@ -1,9 +1,13 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest'
 import { MONGO_DUPLICATE_KEY_ERROR } from '../src/common/constants/mongo.js'
 import {
-  BUSINESS_ACTIVITIES,
-  QUANTITY_TYPES
+  BUSINESS_ACTIVITY,
+  PROFESSIONAL_SECTOR,
+  STORAGE_LOCATION,
+  STORING,
+  WHO_APPLIES
 } from '../src/common/constants/registration-answers.js'
+import { registrationSchema } from '../src/routes/registration/registration-schema.js'
 
 const { mockCollection, mockClient } = vi.hoisted(() => {
   const mockCollection = {
@@ -32,7 +36,7 @@ const {
   seed,
   parseSeedArgs,
   runCli,
-  SEED_PREFIX,
+  SEED_MARKER,
   DEFAULT_COUNT
 } = await import('./seed.js')
 
@@ -63,80 +67,107 @@ describe('pickSubset', () => {
   })
 })
 
+// Enough records that every optional answer turns up many times over.
+const SAMPLE_SIZE = 500
+const sample = Array.from({ length: SAMPLE_SIZE }, () => buildRecord())
+const usingAnswers = sample.flatMap((record) => record.usingPPPs ?? [])
+
 describe('buildRecord', () => {
-  test('returns all required top-level fields', () => {
-    const record = buildRecord()
-    expect(record).toMatchObject({
-      businessActivities: expect.any(Array),
-      businessName: expect.stringMatching(/^Seed Company \d+$/),
-      mainCustomer: expect.any(String),
-      address: expect.any(Object),
-      primaryContact: expect.any(Object),
-      addressActivities: expect.any(Array),
-      quantity: expect.any(Object)
-    })
+  test('every record passes the POST /register validation', () => {
+    const failures = sample
+      .map((record) => registrationSchema.validate(record).error?.message)
+      .filter(Boolean)
+
+    expect(failures).toEqual([])
   })
 
-  // Seeded records must use the same field names /register persists, or the
-  // dashboard reads them back blank — see services/search/search.js.
-  test('address contains required fields with valid postcode', () => {
-    const { address } = buildRecord()
-    expect(address.addressLine1).toMatch(/^\d+ Seed Street$/)
-    expect(address.addressTown).toBeTruthy()
-    expect(address.addressPostcode).toMatch(
-      /^[A-Z]{1,2}\d[\dA-Z]?\s?\d[A-Z]{2}$/i
+  test('gives using PPPs answers exactly when using PPPs is a business activity', () => {
+    for (const record of sample) {
+      expect(Boolean(record.usingPPPs)).toBe(
+        record.businessActivities.includes(BUSINESS_ACTIVITY.USING)
+      )
+    }
+  })
+
+  test('only gives a contractor when another organisation applies the PPPs', () => {
+    for (const answers of usingAnswers) {
+      expect(Boolean(answers.contractor)).toBe(
+        answers.whoApplies === WHO_APPLIES.CONTRACTOR
+      )
+    }
+  })
+
+  test.each([
+    ['agriSubsectors', PROFESSIONAL_SECTOR.AGRICULTURE],
+    ['amenitySubsectors', PROFESSIONAL_SECTOR.AMENITY],
+    ['hortiSubsectors', PROFESSIONAL_SECTOR.HORTICULTURE]
+  ])('only gives %s when its sector is chosen', (subsectors, sector) => {
+    for (const answers of usingAnswers) {
+      expect(Boolean(answers[subsectors])).toBe(
+        answers.professionalSectors.includes(sector)
+      )
+    }
+  })
+
+  test('leaves out member schemes only for amenity without agriculture or horticulture', () => {
+    for (const {
+      professionalSectors: sectors,
+      memberSchemes
+    } of usingAnswers) {
+      const amenityOnly =
+        sectors.includes(PROFESSIONAL_SECTOR.AMENITY) &&
+        !sectors.includes(PROFESSIONAL_SECTOR.AGRICULTURE) &&
+        !sectors.includes(PROFESSIONAL_SECTOR.HORTICULTURE)
+
+      expect(memberSchemes === undefined).toBe(amenityOnly)
+    }
+  })
+
+  test('only gives the storage answers the storing answer asks for', () => {
+    for (const answers of usingAnswers) {
+      const { storing } = answers
+
+      expect(storing.includes(STORING.NONE) && storing.length > 1).toBe(false)
+      expect(Boolean(answers.storageLocation)).toBe(
+        storing.includes(STORING.OWN)
+      )
+      expect(Boolean(answers.storageContact)).toBe(
+        storing.includes(STORING.THIRD_PARTY)
+      )
+      expect(Boolean(answers.ownStorageAddresses)).toBe(
+        Boolean(
+          answers.storageLocation?.includes(STORAGE_LOCATION.ANOTHER_ADDRESS)
+        )
+      )
+    }
+  })
+
+  test.each([
+    ['a contractor', (answers) => answers.contractor],
+    ['member schemes', (answers) => answers.memberSchemes],
+    ['own storage addresses', (answers) => answers.ownStorageAddresses],
+    ['a storage contact', (answers) => answers.storageContact]
+  ])('includes %s in some records', (_name, answerOf) => {
+    expect(usingAnswers.some(answerOf)).toBe(true)
+  })
+
+  test('includes both UK and international main addresses', () => {
+    expect(sample.some(({ address }) => address.internationalAddress)).toBe(
+      true
     )
+    expect(sample.some(({ address }) => address.addressRegion)).toBe(true)
   })
 
-  test('primaryContact contains name, telephone and email', () => {
-    const { primaryContact } = buildRecord()
-    expect(primaryContact.contactName).toBeTruthy()
-    expect(primaryContact.contactTelephone).toMatch(/^0\d+$/)
-    expect(primaryContact.contactEmail).toMatch(/^seed\d+@example\.com$/)
+  test('includes records without using PPPs answers', () => {
+    expect(sample.some((record) => !record.usingPPPs)).toBe(true)
   })
 
-  test('quantity has a valid quantityType', () => {
-    const { quantity } = buildRecord()
-    expect(QUANTITY_TYPES).toContain(quantity.quantityType)
-    expect(Number(quantity.quantity)).toBeGreaterThan(0)
-  })
+  test('leaves out the persisted fields, which are added when it is inserted', () => {
+    const record = buildRecord()
 
-  test('businessActivities contains only valid values', () => {
-    const { businessActivities } = buildRecord()
-    expect(
-      businessActivities.every((a) => BUSINESS_ACTIVITIES.includes(a))
-    ).toBe(true)
-  })
-
-  test('optional additionalAddresses entry has correct shape when present', () => {
-    let record
-    for (let i = 0; i < 100; i++) {
-      record = buildRecord()
-      if (record.additionalAddresses) break
-    }
-    expect(record.additionalAddresses).toBeDefined()
-    expect(record.additionalAddresses[0]).toMatchObject({
-      address: expect.any(Object),
-      contact: expect.any(Object),
-      activity: expect.any(Array)
-    })
-  })
-
-  test('optional fields can be absent', () => {
-    let record
-    for (let i = 0; i < 100; i++) {
-      record = buildRecord()
-      if (
-        !record.additionalAddresses &&
-        !record.professionalSectors &&
-        !record.memberSchemes
-      ) {
-        break
-      }
-    }
-    expect(record.additionalAddresses).toBeUndefined()
-    expect(record.professionalSectors).toBeUndefined()
-    expect(record.memberSchemes).toBeUndefined()
+    expect(record).not.toHaveProperty('reference')
+    expect(record).not.toHaveProperty('submittedAt')
+    expect(record).not.toHaveProperty('isSeeded')
   })
 })
 
@@ -153,11 +184,12 @@ describe('seed', () => {
     expect(mockCollection.insertOne).toHaveBeenCalledTimes(3)
   })
 
-  test('each inserted record has a SED- reference and submittedAt', async () => {
+  test('each inserted record has a PPP- reference, submittedAt and the seed marker', async () => {
     await seed(2, 'mongodb://test', 'test-db')
     for (const call of mockCollection.insertOne.mock.calls) {
-      expect(call[0].reference).toMatch(/^SED-[A-Z0-9]{3}-[A-Z0-9]{3}$/)
+      expect(call[0].reference).toMatch(/^PPP-[A-Z0-9]{3}-[A-Z0-9]{3}$/)
       expect(call[0].submittedAt).toBeInstanceOf(Date)
+      expect(call[0].isSeeded).toBe(true)
     }
   })
 
@@ -225,8 +257,8 @@ describe('seed', () => {
 })
 
 describe('constants', () => {
-  test('SEED_PREFIX is SED', () => {
-    expect(SEED_PREFIX).toBe('SED')
+  test('SEED_MARKER marks a record as seeded', () => {
+    expect(SEED_MARKER).toEqual({ isSeeded: true })
   })
 
   test('DEFAULT_COUNT is 10', () => {
