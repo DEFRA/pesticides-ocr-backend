@@ -125,6 +125,7 @@ See `external-user-rbac.postman_collection.json` — set up as described in its 
 ✅ Applicant **cannot** access staff/internal-only pages
 ✅ The link only works once
 ✅ A wrong or mistyped registration reference does not use up the link — retrying the same link with the correct reference works
+✅ A wrong or mistyped reference is still recorded behind the scenes (an audit event and a metric), even though the applicant sees nothing different and the link isn't used up — this is how the team spots mistyping or someone trying lots of references against one link
 ✅ The link stops working after it expires
 ✅ Changing the registration's contact email immediately revokes the applicant's own current access — they must verify the new address again
 

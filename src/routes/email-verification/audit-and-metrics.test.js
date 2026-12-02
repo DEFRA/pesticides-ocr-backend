@@ -21,7 +21,10 @@ import {
   EMAIL_VERIFICATION_LINK_SENT,
   EMAIL_VERIFICATION_RATE_LIMITED,
   EMAIL_VERIFICATION_REJECTED,
-  EMAIL_VERIFICATION_VERIFIED
+  EMAIL_VERIFICATION_RESTORED,
+  EMAIL_VERIFICATION_RESTORE_FAILED,
+  EMAIL_VERIFICATION_VERIFIED,
+  REGISTRATION_ACCESS_DENIED
 } from '#/common/constants/audit-events.js'
 import {
   networkErrorMock,
@@ -472,6 +475,62 @@ describe('email verification: audit events and metrics', () => {
       expect(counted(METRICS.VERIFIED)).toEqual([])
     })
 
+    test('audits and counts a denied reference belonging to someone else, before the link is consumed', async () => {
+      await seedRegistration('someone-else@example.com', 'PPP-OTH-001')
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+
+      const denied = await verifyWithReference(token, 'PPP-OTH-001')
+
+      expect(denied.statusCode).toBe(403)
+      expect(audited(REGISTRATION_ACCESS_DENIED)).toEqual([
+        {
+          event: REGISTRATION_ACCESS_DENIED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH
+        }
+      ])
+      expect(counted(METRICS.ACCESS_DENIED)).toEqual([
+        { value: 1, dimensions: {} }
+      ])
+    })
+
+    test('audits and counts a denied reference that does not exist, with the same payload shape as one that is not theirs', async () => {
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+
+      const denied = await verifyWithReference(token, 'PPP-NOT-REL')
+
+      expect(denied.statusCode).toBe(403)
+      expect(audited(REGISTRATION_ACCESS_DENIED)).toEqual([
+        {
+          event: REGISTRATION_ACCESS_DENIED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH
+        }
+      ])
+      expect(counted(METRICS.ACCESS_DENIED)).toEqual([
+        { value: 1, dimensions: {} }
+      ])
+    })
+
+    test('audits and counts repeated denials against the same pending link', async () => {
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+
+      await verifyWithReference(token, 'PPP-NOT-REL')
+      await verifyWithReference(token, 'PPP-ALS-WRG')
+
+      expect(audited(REGISTRATION_ACCESS_DENIED)).toHaveLength(2)
+      expect(counted(METRICS.ACCESS_DENIED)).toEqual([
+        { value: 1, dimensions: {} },
+        { value: 1, dimensions: {} }
+      ])
+    })
+
     test('records VERIFIED only once, not twice, when a denied attempt is followed by a successful retry', async () => {
       await seedRegistration('someone-else@example.com', 'PPP-OTH-001')
       await seedRegistration(EMAIL)
@@ -515,6 +574,79 @@ describe('email verification: audit events and metrics', () => {
         }
       ])
       expect(counted(METRICS.VERIFIED)).toEqual([{ value: 1, dimensions: {} }])
+    })
+
+    test('audits and counts the link being restored after a failed grant', async () => {
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+      vi.spyOn(Collection.prototype, 'updateOne').mockRejectedValueOnce(
+        new Error('transient database failure')
+      )
+
+      const failed = await verifyWithReference(token, REFERENCE)
+
+      expect(failed.statusCode).toBe(500)
+      expect(audited(EMAIL_VERIFICATION_RESTORED)).toEqual([
+        {
+          event: EMAIL_VERIFICATION_RESTORED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH
+        }
+      ])
+      expect(counted(METRICS.RESTORED)).toEqual([{ value: 1, dimensions: {} }])
+    })
+
+    test('audits and counts a failed restore', async () => {
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+      vi.spyOn(Collection.prototype, 'updateOne')
+        .mockRejectedValueOnce(new Error('transient database failure'))
+        .mockRejectedValueOnce(new Error('restore also failed'))
+
+      const failed = await verifyWithReference(token, REFERENCE)
+
+      expect(failed.statusCode).toBe(500)
+      expect(audited(EMAIL_VERIFICATION_RESTORE_FAILED)).toEqual([
+        {
+          event: EMAIL_VERIFICATION_RESTORE_FAILED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH
+        }
+      ])
+      expect(counted(METRICS.RESTORE_FAILED)).toEqual([
+        { value: 1, dimensions: {} }
+      ])
+      expect(audited(EMAIL_VERIFICATION_RESTORED)).toEqual([])
+    })
+    test('audits and counts a denial from the re-check at grant time (registration changed between pre-check and grant)', async () => {
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+      vi.spyOn(server.registrations, 'findByReference')
+        .mockResolvedValueOnce({
+          reference: REFERENCE,
+          primaryContact: { contactEmail: EMAIL }
+        })
+        .mockResolvedValueOnce({
+          reference: REFERENCE,
+          primaryContact: { contactEmail: 'someone-else@example.com' }
+        })
+
+      const denied = await verifyWithReference(token, REFERENCE)
+
+      expect(denied.statusCode).toBe(403)
+      expect(audited(REGISTRATION_ACCESS_DENIED)).toEqual([
+        {
+          event: REGISTRATION_ACCESS_DENIED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH
+        }
+      ])
+      expect(counted(METRICS.ACCESS_DENIED)).toEqual([
+        { value: 1, dimensions: {} }
+      ])
     })
   })
   describe('when auditing or metrics fail', () => {
