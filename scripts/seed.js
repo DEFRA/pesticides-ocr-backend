@@ -1,6 +1,8 @@
 /**
  * Seed script — inserts sample registration records into MongoDB.
- * References use the 'SED' prefix (SED-XXX-XXX) to distinguish seeded data.
+ * Each record matches the current POST /register schema, uses the same
+ * reference prefix as a real submission (PPP-XXX-XXX) and is marked
+ * isSeeded: true, so scripts/delete-seed.js can remove every seeded record.
  *
  * Usage:
  *   node --env-file-if-exists=.env scripts/seed.js
@@ -11,10 +13,21 @@ import { MongoClient } from 'mongodb'
 import { randomInt } from 'crypto'
 import { fileURLToPath } from 'url'
 import {
-  ADDRESS_ACTIVITIES,
+  ADDRESS_REGIONS,
+  AGRI_SUBSECTORS,
+  AMENITY_SUBSECTORS,
   BUSINESS_ACTIVITIES,
+  BUSINESS_ACTIVITY,
+  HORTI_SUBSECTORS,
+  MEMBER_SCHEMES,
+  PROFESSIONAL_SECTOR,
   PROFESSIONAL_SECTORS,
-  QUANTITY_TYPES
+  STORAGE_LOCATION,
+  STORAGE_LOCATIONS,
+  STORING,
+  USING_QUANTITIES,
+  WHO_APPLIES,
+  WHO_APPLIES_VALUES
 } from '../src/common/constants/registration-answers.js'
 import { generateReference } from '../src/services/registration/registration.js'
 import { OCR_REGISTRATION_COLLECTION } from '../src/common/constants/collections.js'
@@ -23,7 +36,9 @@ import { MONGO_DUPLICATE_KEY_ERROR } from '../src/common/constants/mongo.js'
 const MONGO_URI =
   process.env.MONGO_URI ?? 'mongodb://127.0.0.1:27017/?directConnection=true'
 const MONGO_DATABASE = process.env.MONGO_DATABASE ?? 'pesticides-ocr-backend'
-export const SEED_PREFIX = 'SED'
+
+// Marks a seeded record, so the seed data can be told apart and removed.
+export const SEED_MARKER = Object.freeze({ isSeeded: true })
 
 export const DEFAULT_COUNT = 10
 
@@ -46,88 +61,147 @@ export function pickSubset(arr) {
   return a.slice(0, count)
 }
 
-export function buildRecord() {
-  const counties = ['North Yorkshire', 'Devon', 'Kent', 'Cheshire', 'Suffolk']
-  const memberSchemePool = [
-    'red-tractor',
-    'leaf',
-    'soil-association-organic',
-    'sqc'
-  ]
+const chance = (oneIn) => randomInt(oneIn) === 0
 
-  const includeAdditional = randomInt(2) === 0
-  const includeSectors = randomInt(2) === 0
-  const includeSchemes = randomInt(2) === 0
+const telephone = () => `0${randomInt(1000000000, 9999999999)}`
+
+// Most codes-with-Other answers are codes only; some also carry one Other text.
+const withSometimesOther = (codes, other) =>
+  chance(5) ? [...codes, other] : codes
+
+export function buildAddress(street = 'Seed Street') {
+  return {
+    addressLine1: `${randomInt(1, 200)} ${street}`,
+    ...(chance(2) && { addressLine2: 'Seed Village' }),
+    addressTown: pickRandom(['London', 'York', 'Exeter', 'Chester', 'Ipswich']),
+    ...(chance(2) && {
+      addressCounty: pickRandom([
+        'North Yorkshire',
+        'Devon',
+        'Kent',
+        'Cheshire',
+        'Suffolk'
+      ])
+    }),
+    addressPostcode: pickRandom([
+      'AB12 3CD',
+      'SW1A 2AA',
+      'EX1 1AA',
+      'CH1 1AA',
+      'IP1 1AA'
+    ]),
+    addressRegion: pickRandom(ADDRESS_REGIONS)
+  }
+}
+
+// The main address is sometimes outside Great Britain, given as free text.
+function buildMainAddress() {
+  return chance(10)
+    ? {
+        internationalAddress: `${randomInt(1, 200)} Seed Avenue, Dublin, Ireland`
+      }
+    : buildAddress()
+}
+
+export function buildContact(name = 'Seed') {
+  return {
+    contactName: `${pickRandom(['Alice', 'Bob', 'Carol', 'Dave'])} ${name}`,
+    ...(chance(2) && {
+      contactJobTitle: pickRandom(['Manager', 'Owner', 'Agronomist'])
+    }),
+    contactTelephone: telephone(),
+    contactEmail: `${name.toLowerCase()}${randomInt(1, 9999)}@example.com`
+  }
+}
+
+// Amenity without agriculture or horticulture isn't asked about member schemes.
+const isAmenityOnly = (sectors) =>
+  sectors.includes(PROFESSIONAL_SECTOR.AMENITY) &&
+  !sectors.includes(PROFESSIONAL_SECTOR.AGRICULTURE) &&
+  !sectors.includes(PROFESSIONAL_SECTOR.HORTICULTURE)
+
+function buildStoring() {
+  if (chance(3)) {
+    return { storing: [STORING.NONE] }
+  }
+
+  const storing = pickSubset([STORING.OWN, STORING.THIRD_PARTY])
+  const storageLocation = storing.includes(STORING.OWN)
+    ? pickSubset(STORAGE_LOCATIONS)
+    : undefined
 
   return {
-    businessActivities: pickSubset(BUSINESS_ACTIVITIES),
+    storing,
+    ...(storageLocation && { storageLocation }),
+    ...(storageLocation?.includes(STORAGE_LOCATION.ANOTHER_ADDRESS) && {
+      ownStorageAddresses: Array.from({ length: randomInt(1, 4) }, () =>
+        buildAddress('Store Lane')
+      )
+    }),
+    ...(storing.includes(STORING.THIRD_PARTY) && {
+      storageContact: {
+        ...buildContact('Storer'),
+        businessName: `Seed Storage ${randomInt(1, 999)}`
+      }
+    })
+  }
+}
+
+// The using PPPs answers, asked when "Using PPPs" is a business activity. Each
+// follow-up question is only present when the answer it depends on asks it.
+export function buildUsingPPPs() {
+  const whoApplies = pickRandom(WHO_APPLIES_VALUES)
+  const sectorCodes = pickSubset(PROFESSIONAL_SECTORS)
+  const professionalSectors = withSometimesOther(
+    sectorCodes,
+    'Seed other sector'
+  )
+  const has = (sector) => sectorCodes.includes(sector)
+
+  return {
+    whoApplies,
+    ...(whoApplies === WHO_APPLIES.CONTRACTOR && {
+      contractor: {
+        contractorName: `Seed Contractor ${randomInt(1, 999)}`,
+        address: buildAddress('Contractor Road')
+      }
+    }),
+    professionalSectors,
+    ...(has(PROFESSIONAL_SECTOR.AGRICULTURE) && {
+      agriSubsectors: withSometimesOther(pickSubset(AGRI_SUBSECTORS), 'Hops')
+    }),
+    ...(has(PROFESSIONAL_SECTOR.AMENITY) && {
+      amenitySubsectors: withSometimesOther(
+        pickSubset(AMENITY_SUBSECTORS),
+        'Cemeteries'
+      )
+    }),
+    ...(has(PROFESSIONAL_SECTOR.HORTICULTURE) && {
+      hortiSubsectors: withSometimesOther(
+        pickSubset(HORTI_SUBSECTORS),
+        'Nursery'
+      )
+    }),
+    ...(!isAmenityOnly(sectorCodes) && {
+      memberSchemes: chance(4) ? [] : pickSubset(MEMBER_SCHEMES)
+    }),
+    ...buildStoring(),
+    quantity: pickRandom(USING_QUANTITIES)
+  }
+}
+
+// A record as POST /register accepts it: the persisted fields (reference,
+// submittedAt and the seed marker) are added when it's inserted.
+export function buildRecord() {
+  const businessActivities = pickSubset(BUSINESS_ACTIVITIES)
+
+  return {
+    businessActivities,
     businessName: `Seed Company ${randomInt(1, 999)}`,
-    mainCustomer: pickRandom(['professional', 'amateur', 'both']),
-    address: {
-      addressLine1: `${randomInt(1, 200)} Seed Street`,
-      addressLine2: randomInt(2) === 0 ? 'Seed Village' : undefined,
-      addressTown: pickRandom([
-        'London',
-        'York',
-        'Exeter',
-        'Chester',
-        'Ipswich'
-      ]),
-      addressCounty: randomInt(2) === 0 ? pickRandom(counties) : undefined,
-      addressPostcode: pickRandom([
-        'AB12 3CD',
-        'SW1A 2AA',
-        'EX1 1AA',
-        'CH1 1AA',
-        'IP1 1AA'
-      ])
-    },
-    primaryContact: {
-      contactName: pickRandom([
-        'Alice Seed',
-        'Bob Seed',
-        'Carol Seed',
-        'Dave Seed'
-      ]),
-      contactTelephone: `0${randomInt(1000000000, 9999999999)}`,
-      contactEmail: `seed${randomInt(1, 9999)}@example.com`
-    },
-    addressActivities: pickSubset(ADDRESS_ACTIVITIES),
-    quantity: {
-      quantityType: pickRandom(QUANTITY_TYPES),
-      quantity: String(randomInt(1, 500))
-    },
-    ...(includeSectors && {
-      professionalSectors: pickSubset(PROFESSIONAL_SECTORS)
-    }),
-    ...(includeSchemes && {
-      memberSchemes: pickSubset(memberSchemePool)
-    }),
-    ...(includeAdditional && {
-      additionalAddresses: [
-        {
-          address: {
-            addressLine1: `${randomInt(1, 200)} Extra Road`,
-            addressTown: pickRandom(['Leeds', 'Bristol', 'Oxford', 'Derby']),
-            addressPostcode: pickRandom([
-              'LS1 1AA',
-              'BS1 1AA',
-              'OX1 1AA',
-              'DE1 1AA'
-            ])
-          },
-          contact: {
-            contactName: pickRandom([
-              'Extra Alice',
-              'Extra Bob',
-              'Extra Carol'
-            ]),
-            contactTelephone: `0${randomInt(1000000000, 9999999999)}`,
-            contactEmail: `extra${randomInt(1, 9999)}@example.com`
-          },
-          activity: pickSubset(ADDRESS_ACTIVITIES)
-        }
-      ]
+    address: buildMainAddress(),
+    primaryContact: buildContact(),
+    ...(businessActivities.includes(BUSINESS_ACTIVITY.USING) && {
+      usingPPPs: buildUsingPPPs()
     })
   }
 }
@@ -149,12 +223,13 @@ export async function seed(
     let inserted = 0
 
     while (inserted < count) {
-      const reference = generateReference(SEED_PREFIX)
+      const reference = generateReference()
       try {
         await collection.insertOne({
           ...buildRecord(),
           reference,
-          submittedAt: new Date()
+          submittedAt: new Date(),
+          ...SEED_MARKER
         })
         inserted++
         console.log(`[seed] Inserted ${reference}`)
