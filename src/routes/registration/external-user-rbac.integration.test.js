@@ -496,6 +496,52 @@ describe('External user RBAC: end-to-end flow', () => {
       expect(await updateEntryOf(reference)).toBeNull()
     })
 
+    test('409 for a stale version, changing nothing and writing no history', async () => {
+      const reference = await submitRegistration()
+      const first = await officerPatch(reference, {
+        version: 1,
+        businessName: 'First Update'
+      })
+      expect(first.statusCode).toBe(200)
+
+      const stale = await officerPatch(reference, {
+        version: 1,
+        businessName: 'Stale Update'
+      })
+
+      expect(stale.statusCode).toBe(409)
+      expect(await registrations.findOne({ reference })).toMatchObject({
+        version: 2,
+        businessName: 'First Update'
+      })
+      const history = await server.db
+        .collection(OCR_REGISTRATION_HISTORY_COLLECTION)
+        .find({ reference, operation: HISTORY_OPERATION.UPDATE })
+        .toArray()
+      expect(history).toHaveLength(1)
+      expect(history[0]).toMatchObject({ version: 2 })
+    })
+
+    test('404 for a soft-deleted registration, changing nothing and writing no history', async () => {
+      const reference = await submitRegistration()
+      await registrations.updateOne(
+        { reference },
+        { $set: { isDeleted: true } }
+      )
+
+      const response = await officerPatch(reference, {
+        version: 1,
+        businessName: 'Edit After Delete'
+      })
+
+      expect(response.statusCode).toBe(404)
+      expect(await registrations.findOne({ reference })).toMatchObject({
+        version: 1,
+        businessName: validRegistrationPayload.businessName
+      })
+      expect(await updateEntryOf(reference)).toBeNull()
+    })
+
     test('400 when version is missing', async () => {
       const reference = await submitRegistration()
 
