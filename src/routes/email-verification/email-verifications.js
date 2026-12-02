@@ -183,7 +183,10 @@ const denyAccess = () =>
 // rejected via the existing 409/410 path, with no new error code. A failure
 // incrementing the counter is logged and never changes the response: the cap
 // is a hardening measure, not a mechanism the request's success depends on.
-async function recordDeniedAttemptAndMaybeSupersede(request, { token, email, journeyId }) {
+async function recordDeniedAttemptAndMaybeSupersede(
+  request,
+  { token, email, journeyId }
+) {
   recordAccessDenied({ journeyId, email })
   try {
     await recordDeniedAttempt(request.db, {

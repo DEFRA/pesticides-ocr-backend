@@ -524,23 +524,23 @@ Errors: `401 JOURNEY_TOKEN_INVALID`, or `503 SERVICE_NOT_CONFIGURED` without `JO
 
 Each step is written to the CDP audit stream through `@defra/cdp-auditing`. Every event has `event`, the `journeyId` when there is one, and `emailHash` (an HMAC of the address under `EMAIL_VERIFICATION_HASH_SECRET`) when an address is involved. No event, metric or log line holds a token, token hash, link or address. In production the `x-journey-token` header is removed from request logs. Request bodies aren't logged, and no endpoint takes the token or address in its URL.
 
-| Event                                 | Extra fields                                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------ |
-| `EMAIL_VERIFICATION_LINK_REQUESTED`   |                                                                                      |
-| `EMAIL_VERIFICATION_LINK_SENT`        | `expiresAt`                                                                          |
-| `EMAIL_VERIFICATION_LINK_SEND_FAILED` | `reason`: Notify's error type (`BadRequestError`, …) or the network error code       |
-| `EMAIL_VERIFICATION_RATE_LIMITED`     | `limit`: `cooldown`, `email`, `journey` or `global`. Never returned to the caller    |
-| `EMAIL_VERIFICATION_VERIFIED`         | `sameJourney`. With a `reference` supplied, recorded only once access has actually been granted (not when the link is merely consumed) — see "verifying with a reference" below |
-| `EMAIL_VERIFICATION_REJECTED`         | `code`: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_SUPERSEDED` or `TOKEN_ALREADY_USED` |
+| Event                                 | Extra fields                                                                                                                                                                                                                  |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_VERIFICATION_LINK_REQUESTED`   |                                                                                                                                                                                                                               |
+| `EMAIL_VERIFICATION_LINK_SENT`        | `expiresAt`                                                                                                                                                                                                                   |
+| `EMAIL_VERIFICATION_LINK_SEND_FAILED` | `reason`: Notify's error type (`BadRequestError`, …) or the network error code                                                                                                                                                |
+| `EMAIL_VERIFICATION_RATE_LIMITED`     | `limit`: `cooldown`, `email`, `journey` or `global`. Never returned to the caller                                                                                                                                             |
+| `EMAIL_VERIFICATION_VERIFIED`         | `sameJourney`. With a `reference` supplied, recorded only once access has actually been granted (not when the link is merely consumed) — see "verifying with a reference" below                                               |
+| `EMAIL_VERIFICATION_REJECTED`         | `code`: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_SUPERSEDED` or `TOKEN_ALREADY_USED`                                                                                                                                          |
 | `REGISTRATION_ACCESS_DENIED`          | `POST /email-verifications/verify` with a `reference` the verified email isn't entitled to. One event for both "no such registration" and "not yours" — the payload never reveals which (matching the identical 403 response) |
-| `EMAIL_VERIFICATION_RESTORED`         | A consumed link was put back to `pending` after a later failure (grant or token issue), so the applicant can retry with the same link |
-| `EMAIL_VERIFICATION_RESTORE_FAILED`   | The restore itself failed — the link is spent with no access granted; previously only a log line |
-| `REGISTRATION_EMAIL_NOT_VERIFIED`     | A `POST /register` refused with `EMAIL_NOT_VERIFIED`                                 |
+| `EMAIL_VERIFICATION_RESTORED`         | A consumed link was put back to `pending` after a later failure (grant or token issue), so the applicant can retry with the same link                                                                                         |
+| `EMAIL_VERIFICATION_RESTORE_FAILED`   | The restore itself failed — the link is spent with no access granted; previously only a log line                                                                                                                              |
+| `REGISTRATION_EMAIL_NOT_VERIFIED`     | A `POST /register` refused with `EMAIL_NOT_VERIFIED`                                                                                                                                                                          |
 
 Counters, through `@defra/cdp-metrics`:
 
 | Metric                           | Dimensions                  |
-| --------------------------------- | --------------------------- |
+| -------------------------------- | --------------------------- |
 | `emailVerificationLinkSent`      |                             |
 | `emailVerificationSendFailed`    |                             |
 | `emailVerificationRateLimited`   | `limit`, as for the event   |

@@ -93,7 +93,10 @@ export function markVerified(db, { tokenHash, now }) {
 // re-check in grantAccessAndIssueToken denies, then this restores — the link
 // is superseded instead of reopened: the cap must still win even though the
 // denial that reached it happened before the restore, not after.
-export function restorePending(db, { tokenHash, verifiedAt, now, maxAttempts }) {
+export function restorePending(
+  db,
+  { tokenHash, verifiedAt, now, maxAttempts }
+) {
   const capReached = { $gte: [DENIED_ATTEMPTS_FIELD, maxAttempts] }
   return records(db).updateOne(
     { tokenHash, status: STATUS.VERIFIED, verifiedAt },
