@@ -37,6 +37,9 @@ import {
 import { LIMITS } from '#/services/email-verification/rate-limiter.js'
 import { requestVerificationLink } from '#/services/email-verification/request-link.js'
 import {
+  recordAccessDenied,
+  recordRestored,
+  recordRestoreFailed,
   recordVerified,
   recordVerifyRejected,
   verifyLinkToken
@@ -44,6 +47,7 @@ import {
 import {
   STATUS,
   findByTokenHash,
+  recordDeniedAttempt,
   restorePending
 } from '#/services/email-verification/verification-records.js'
 import { issueExternalAccessToken } from '#/services/external-user/access-token.js'
@@ -169,6 +173,32 @@ const denyAccess = () =>
     REGISTRATION_ACCESS_DENIED
   )
 
+// Audits/counts a denied entitlement check and increments its link's denial
+// counter, hard-invalidating the link once it reaches the configured cap
+// (BE-816 follow-up: without this, one still-pending link could otherwise be
+// tried against an unlimited number of references). The cap's effect is only
+// visible on the applicant's *next* attempt with this link — the denial that
+// reaches the cap still gets the normal generic 403, identical to every
+// denial before it; only a subsequent attempt sees the now-superseded link
+// rejected via the existing 409/410 path, with no new error code. A failure
+// incrementing the counter is logged and never changes the response: the cap
+// is a hardening measure, not a mechanism the request's success depends on.
+async function recordDeniedAttemptAndMaybeSupersede(request, { token, email, journeyId }) {
+  recordAccessDenied({ journeyId, email })
+  try {
+    await recordDeniedAttempt(request.db, {
+      tokenHash: hashLinkToken(token),
+      now: new Date(),
+      maxAttempts: config.get('externalUser.maxDeniedEntitlementAttempts')
+    })
+  } catch (error) {
+    logger.error(
+      loggableError(error),
+      'Could not record denied entitlement attempt'
+    )
+  }
+}
+
 // Verifying the email proves control of the inbox; it does NOT by itself prove
 // entitlement to this registration (completion ticket AC1). The verified email
 // must match the registration's own primary contact email before any grant is
@@ -198,6 +228,11 @@ async function assertEntitledBeforeConsuming(request, { token, reference }) {
     )
   }
   if (pending && !isEntitledToRegistration(registration, pending.email)) {
+    await recordDeniedAttemptAndMaybeSupersede(request, {
+      token,
+      journeyId: pending.journeyId ?? optionalJourneyId(request),
+      email: pending.email
+    })
     throw denyAccess()
   }
 }
@@ -206,9 +241,14 @@ async function assertEntitledBeforeConsuming(request, { token, reference }) {
 // since the pre-check), then grants access and issues the token. The grant's
 // expiry matches the token's TTL, and re-verifying renews (not duplicates) the
 // existing grant, clearing any prior revocation — see registration-access.js.
-async function grantAccessAndIssueToken(request, { reference, result }) {
+async function grantAccessAndIssueToken(request, { token, reference, result }) {
   const registration = await request.registrations.findByReference(reference)
   if (!isEntitledToRegistration(registration, result.email)) {
+    await recordDeniedAttemptAndMaybeSupersede(request, {
+      token,
+      journeyId: result.journeyId,
+      email: result.email
+    })
     throw denyAccess()
   }
 
@@ -229,13 +269,17 @@ async function restoreLinkSafely(request, token, result) {
   try {
     await restorePending(request.db, {
       tokenHash: hashLinkToken(token),
-      verifiedAt: result.verifiedAt
+      verifiedAt: result.verifiedAt,
+      now: new Date(),
+      maxAttempts: config.get('externalUser.maxDeniedEntitlementAttempts')
     })
+    recordRestored({ journeyId: result.journeyId, email: result.email })
   } catch (restoreError) {
     logger.error(
       loggableError(restoreError),
       'Could not restore link to pending'
     )
+    recordRestoreFailed({ journeyId: result.journeyId, email: result.email })
   }
 }
 
@@ -349,6 +393,7 @@ export const emailVerifications = [
       if (reference) {
         try {
           externalAccessToken = await grantAccessAndIssueToken(request, {
+            token,
             reference,
             result
           })

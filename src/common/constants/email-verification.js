@@ -32,7 +32,10 @@ export const EMAIL_VERIFICATION_METRICS = {
   RATE_LIMITED: 'emailVerificationRateLimited',
   VERIFIED: 'emailVerificationVerified',
   REJECTED: 'emailVerificationRejected',
-  REGISTRATION_NOT_VERIFIED: 'registrationEmailNotVerified'
+  REGISTRATION_NOT_VERIFIED: 'registrationEmailNotVerified',
+  ACCESS_DENIED: 'emailVerificationAccessDenied',
+  RESTORED: 'emailVerificationRestored',
+  RESTORE_FAILED: 'emailVerificationRestoreFailed'
 }
 
 // The frontend page the magic link in the verification email points at. A
