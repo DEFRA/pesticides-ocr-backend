@@ -746,6 +746,7 @@ Flags must hold on/off switches only, never secrets or per-user data, because `G
 - The frontend declares the flag names it uses in `src/server/common/constants/feature-flags.js`, and they must match the names here exactly.
 - A frontend flag that the backend doesn't return is treated as off, and the frontend logs a warning. When renaming or removing a flag, change both services together, and roll out the backend flag before the frontend code that uses it.
 - If the backend is unreachable, the frontend keeps its last known values. Before the first successful load, every flag is off.
+- On the environments in the frontend's `ALL_FEATURES_ON_ENVIRONMENTS` (`dev` and local), a flag the backend hasn't returned (not loaded yet, unreachable, or not declared here) is treated as on instead. A value the backend does return is still used as-is.
 - The backend still gates its own API routes, so a stale or bypassed frontend can't reach a disabled feature.
 
 ## API authorisation (EQ-413)
