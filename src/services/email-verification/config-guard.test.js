@@ -5,7 +5,8 @@ import { createFeatureFlags } from '#/feature-flags/feature-flags.js'
 import {
   missingEmailVerificationSettings,
   warnIfEmailVerificationUnconfigured,
-  warnIfRegistrationGateDisabled
+  warnIfRegistrationGateDisabled,
+  warnIfRegistrationUpdateWithoutEmailVerification
 } from '#/services/email-verification/config-guard.js'
 
 const KEYS = [
@@ -140,6 +141,38 @@ describe('#warnIfRegistrationGateDisabled', () => {
     const server = serverWithFlags()
 
     warnIfRegistrationGateDisabled(server)
+
+    expect(server.log).not.toHaveBeenCalled()
+  })
+})
+
+describe('#warnIfRegistrationUpdateWithoutEmailVerification', () => {
+  const serverWithFlags = (flags) => ({
+    log: vi.fn(),
+    featureFlags: createFeatureFlags(flags)
+  })
+
+  test('warns when update is on but email verification is off', () => {
+    const server = serverWithFlags({
+      registrationUpdate: true,
+      emailVerification: false
+    })
+
+    warnIfRegistrationUpdateWithoutEmailVerification(server)
+
+    expect(server.log).toHaveBeenCalledExactlyOnceWith(
+      ['feature-flags', 'warn'],
+      expect.stringContaining('FEATURE_FLAG_EMAIL_VERIFICATION is off')
+    )
+  })
+
+  test.each([
+    [{ registrationUpdate: true, emailVerification: true }],
+    [{ registrationUpdate: false, emailVerification: false }]
+  ])('stays silent with %o', (flags) => {
+    const server = serverWithFlags(flags)
+
+    warnIfRegistrationUpdateWithoutEmailVerification(server)
 
     expect(server.log).not.toHaveBeenCalled()
   })

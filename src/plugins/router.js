@@ -19,7 +19,8 @@ import { withFeatureFlag } from '#/feature-flags/with-feature-flag.js'
 import { warnIfJourneyTokenUnset } from '#/routes/metrics/helpers/journey-token-guard.js'
 import {
   warnIfEmailVerificationUnconfigured,
-  warnIfRegistrationGateDisabled
+  warnIfRegistrationGateDisabled,
+  warnIfRegistrationUpdateWithoutEmailVerification
 } from '#/services/email-verification/config-guard.js'
 
 export const router = {
@@ -31,6 +32,7 @@ export const router = {
       warnIfJourneyTokenUnset(server)
       warnIfEmailVerificationUnconfigured(server)
       warnIfRegistrationGateDisabled(server)
+      warnIfRegistrationUpdateWithoutEmailVerification(server)
       // Every feature route is gated by its flag; a disabled feature answers 404.
       // registration.js gates its routes individually, as it mixes features.
       // Ungated: health, whoami, the feature flags themselves, and the

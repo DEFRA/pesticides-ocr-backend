@@ -707,6 +707,8 @@ Every feature of the service sits behind a flag, and every flag defaults to off 
 | `registrationUpdate`  | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                  |
 | `serviceMetrics`      | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                   |
 
+**Dependent flags.** The applicant update journey needs both `registrationUpdate` and `emailVerification`: applicants get access to their registration only by verifying their email (`POST /email-verifications/verify`). With `registrationUpdate` on and `emailVerification` off, only case officers can update registrations, and the backend logs a warning at start-up. Turn the two on together.
+
 Always on: `/health`, `/whoami`, `/feature-flags`, and the journey-start and not-eligible beacons (`POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`).
 
 Gate routes with `withFeatureFlag`, which sets the route's `options.plugins.featureFlag`. Whole route modules are gated where they're registered, in [`src/plugins/router.js`](./src/plugins/router.js); a module mixing features gates each route (see `src/routes/registration/registration.js`):

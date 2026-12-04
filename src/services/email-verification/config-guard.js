@@ -53,3 +53,19 @@ export function warnIfRegistrationGateDisabled(server) {
     )
   }
 }
+
+// Applicants only get an external-access token by verifying their email
+// (POST /email-verifications/verify), so with emailVerification off the
+// applicant update journey can't load or PATCH a registration. Case officers
+// (Entra) are unaffected, so this warns rather than failing start-up.
+export function warnIfRegistrationUpdateWithoutEmailVerification(server) {
+  if (
+    server.featureFlags.isEnabled(FEATURE_FLAGS.REGISTRATION_UPDATE) &&
+    !server.featureFlags.isEnabled(FEATURE_FLAGS.EMAIL_VERIFICATION)
+  ) {
+    server.log(
+      ['feature-flags', 'warn'],
+      'FEATURE_FLAG_REGISTRATION_UPDATE is on but FEATURE_FLAG_EMAIL_VERIFICATION is off — applicants cannot verify, so only case officers can update registrations'
+    )
+  }
+}
