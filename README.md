@@ -700,11 +700,11 @@ Every feature of the service sits behind a flag, and every flag defaults to off 
 | `emailVerification`   | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                             |
 | `feedback`            | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them          |
 | `registerExport`      | `GET /export`                                                                                                 | `/search/export`, and its link                                 |
-| `registerSearch`      | `GET /search`, `GET /registrations/{reference}`                                                               | `/search`, and its dashboard link                              |
+| `registerSearch`      | `GET /search`, `GET /registrations/{reference}` (also served by `registrationUpdate`)                         | `/search`, and its dashboard link                              |
 | `registrationDelete`  | `DELETE /registrations/{reference}`                                                                           | none yet                                                       |
 | `registrationHistory` | `GET /registrations/{reference}/history`                                                                      | none yet                                                       |
 | `registrationJourney` | `POST /register`                                                                                              | `/start` to `/check-answers`, `/confirmation`, `/not-eligible` |
-| `registrationUpdate`  | `PATCH /registrations/{reference}`                                                                            | `/update`, and the start page's update option                  |
+| `registrationUpdate`  | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                  |
 | `serviceMetrics`      | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                   |
 
 Always on: `/health`, `/whoami`, `/feature-flags`, and the journey-start and not-eligible beacons (`POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`).
@@ -718,7 +718,9 @@ import { withFeatureFlag } from '#/feature-flags/with-feature-flag.js'
 server.route(withFeatureFlag(FEATURE_FLAGS.REGISTER_SEARCH, search))
 ```
 
-A gated route whose flag is off returns `404`, so the feature looks absent. The check runs before authentication, so a disabled protected route never answers `401` or `403`. Inside handlers and services, branch with `request.featureFlags.isEnabled(FEATURE_FLAGS.REGISTER_SEARCH)`.
+To serve a route when any of several flags is on, pass a list: `withFeatureFlag([FEATURE_FLAGS.REGISTER_SEARCH, FEATURE_FLAGS.REGISTRATION_UPDATE], route)` (as `GET /registrations/{reference}` does, being shared by search and update).
+
+A gated route whose flags are all off returns `404`, so the feature looks absent. The check runs before authentication, so a disabled protected route never answers `401` or `403`. Inside handlers and services, branch with `request.featureFlags.isEnabled(FEATURE_FLAGS.REGISTER_SEARCH)`.
 
 An undeclared flag fails loudly. `isEnabled('typo')` throws, and a route that references an unknown flag stops the server from starting.
 

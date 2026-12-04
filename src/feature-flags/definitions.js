@@ -46,7 +46,7 @@ export const FEATURE_FLAG_DEFINITIONS = Object.freeze({
     'Case-officer CSV export of the register. Backend: GET /export. Frontend: /search/export and its link.'
   ),
   [FEATURE_FLAGS.REGISTER_SEARCH]: definition(
-    'Case-officer register search and registration lookup. Backend: GET /search and GET /registrations/{reference}. Frontend: /search and its dashboard link.'
+    'Case-officer register search and registration lookup. Backend: GET /search and GET /registrations/{reference} (also served by registrationUpdate). Frontend: /search and its dashboard link.'
   ),
   [FEATURE_FLAGS.REGISTRATION_DELETE]: definition(
     'Deleting a registration. Backend: DELETE /registrations/{reference}. Frontend: none.'
@@ -58,7 +58,7 @@ export const FEATURE_FLAG_DEFINITIONS = Object.freeze({
     'Applicant registration journey. Backend: POST /register. Frontend: /start through /check-answers and /confirmation, plus /not-eligible.'
   ),
   [FEATURE_FLAGS.REGISTRATION_UPDATE]: definition(
-    'Updating a submitted registration. Backend: PATCH /registrations/{reference}. Frontend: /update.'
+    'Updating a submitted registration. Backend: PATCH /registrations/{reference}, and GET /registrations/{reference} (also served by registerSearch). Frontend: /update.'
   ),
   [FEATURE_FLAGS.SERVICE_METRICS]: definition(
     'Service metrics reports. Backend: GET /metrics/registrations, /metrics/journey-starts, /metrics/journey-not-eligible and /metrics/journeys. Frontend: /dashboard/metrics and its dashboard link.'

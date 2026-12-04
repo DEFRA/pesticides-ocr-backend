@@ -69,10 +69,15 @@ function requestIdFromTrace() {
 // The primary contact email must have been verified by magic link for the
 // submitting journey: 401 without a valid x-journey-token, 503 if any email
 // verification setting is missing on this tier, 403 with no recent
-// verification. Skipped only on a tier that has turned the gate off for its
-// frontend to catch up.
+// verification. Skipped on a tier that has turned the gate off for its
+// frontend to catch up, or that has the emailVerification feature off: its
+// /email-verifications routes answer 404 and the frontend skips the step, so
+// no applicant could ever verify.
 async function requireVerifiedContactEmail(request) {
-  if (!config.get('emailVerification.requiredForRegistration')) {
+  if (
+    !config.get('emailVerification.requiredForRegistration') ||
+    !request.featureFlags.isEnabled(FEATURE_FLAGS.EMAIL_VERIFICATION)
+  ) {
     return
   }
 
@@ -144,32 +149,35 @@ export const register = [
   // whichever population actually authenticated (AC2-AC5 for external
   // users; case-officer roles are dataset-scoped already, see
   // requireInternalPermission). Role alone is never enough on its own.
-  withFeatureFlag(FEATURE_FLAGS.REGISTER_SEARCH, {
-    method: 'GET',
-    path: '/registrations/{reference}',
-    options: {
-      auth: requireSharedAccess(),
-      validate: {
-        params: registrationParamsSchema,
-        failAction: failWithBadRequest
-      }
-    },
-    handler: async (request, h) => {
-      const { reference } = request.params
-      await authorise(request, { action: 'registration:read', reference })
+  withFeatureFlag(
+    [FEATURE_FLAGS.REGISTER_SEARCH, FEATURE_FLAGS.REGISTRATION_UPDATE],
+    {
+      method: 'GET',
+      path: '/registrations/{reference}',
+      options: {
+        auth: requireSharedAccess(),
+        validate: {
+          params: registrationParamsSchema,
+          failAction: failWithBadRequest
+        }
+      },
+      handler: async (request, h) => {
+        const { reference } = request.params
+        await authorise(request, { action: 'registration:read', reference })
 
-      const registration =
-        await request.registrations.findByReference(reference)
-      // Ownership/permission was already confirmed, so a missing
-      // registration here is an internal inconsistency, not an
-      // authorisation failure — but the response stays generic either way,
-      // per AC4/AC5 (no data leakage).
-      if (!registration) {
-        throw Boom.notFound(REGISTRATION_NOT_FOUND_MESSAGE)
+        const registration =
+          await request.registrations.findByReference(reference)
+        // Ownership/permission was already confirmed, so a missing
+        // registration here is an internal inconsistency, not an
+        // authorisation failure — but the response stays generic either way,
+        // per AC4/AC5 (no data leakage).
+        if (!registration) {
+          throw Boom.notFound(REGISTRATION_NOT_FOUND_MESSAGE)
+        }
+        return h.response(registration)
       }
-      return h.response(registration)
     }
-  }),
+  ),
   withFeatureFlag(FEATURE_FLAGS.REGISTRATION_UPDATE, {
     method: 'PATCH',
     path: '/registrations/{reference}',

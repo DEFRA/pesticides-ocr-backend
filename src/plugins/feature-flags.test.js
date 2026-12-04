@@ -54,6 +54,51 @@ describe('feature-flags plugin', () => {
     expect(statusCode).toBe(404)
   })
 
+  const anyOfRoute = {
+    ...gatedRoute,
+    options: { plugins: { featureFlag: ['newThing', 'otherThing'] } }
+  }
+
+  test.each([
+    [{ newThing: true, otherThing: false }, 200],
+    [{ newThing: false, otherThing: true }, 200],
+    [{ newThing: false, otherThing: false }, 404]
+  ])(
+    'serves a route gated by several flags when any is on (%o)',
+    async (flags, expected) => {
+      server = await createTestServer(flags, [anyOfRoute])
+      const { statusCode } = await server.inject('/gated')
+      expect(statusCode).toBe(expected)
+    }
+  )
+
+  test('fails start-up when a list of flags includes an undeclared one', async () => {
+    server = Hapi.server()
+    await server.register({
+      plugin: featureFlags,
+      options: { flags: { newThing: true } }
+    })
+    server.route({
+      ...gatedRoute,
+      options: { plugins: { featureFlag: ['newThing', 'typo'] } }
+    })
+    await expect(server.initialize()).rejects.toThrow(
+      'Unknown feature flag "typo"'
+    )
+  })
+
+  test('fails start-up when a route has an empty list of flags', async () => {
+    server = Hapi.server()
+    await server.register({
+      plugin: featureFlags,
+      options: { flags: { newThing: true } }
+    })
+    server.route({ ...gatedRoute, options: { plugins: { featureFlag: [] } } })
+    await expect(server.initialize()).rejects.toThrow(
+      'Route GET /gated has an empty feature flag list'
+    )
+  })
+
   test('leaves routes without a flag untouched', async () => {
     server = await createTestServer({ newThing: false }, [
       { method: 'GET', path: '/open', handler: ok }

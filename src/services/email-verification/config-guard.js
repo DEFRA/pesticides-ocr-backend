@@ -1,4 +1,5 @@
 import { config } from '#/config.js'
+import { FEATURE_FLAGS } from '#/feature-flags/definitions.js'
 
 // Settings email verification can't work without, by env var name. Each
 // defaults to empty so no environment-specific value lives in code; a request
@@ -35,18 +36,20 @@ export function warnIfEmailVerificationUnconfigured(server) {
   }
 }
 
-// The /register gate is only meant to be off while a tier's frontend catches
-// up, so a deployed tier running without it is flagged at every boot.
 export function warnIfRegistrationGateDisabled(server) {
-  if (
-    config.get('cdpEnvironment') === 'local' ||
-    config.get('emailVerification.requiredForRegistration')
-  ) {
+  if (config.get('cdpEnvironment') === 'local') {
     return
   }
 
-  server.log(
-    ['email-verification', 'warn'],
-    'EMAIL_VERIFICATION_REQUIRED_FOR_REGISTRATION is false — POST /register accepts unverified email addresses'
-  )
+  if (!config.get('emailVerification.requiredForRegistration')) {
+    server.log(
+      ['email-verification', 'warn'],
+      'EMAIL_VERIFICATION_REQUIRED_FOR_REGISTRATION is false — POST /register accepts unverified email addresses'
+    )
+  } else if (!server.featureFlags.isEnabled(FEATURE_FLAGS.EMAIL_VERIFICATION)) {
+    server.log(
+      ['email-verification', 'warn'],
+      'FEATURE_FLAG_EMAIL_VERIFICATION is off — POST /register accepts unverified email addresses'
+    )
+  }
 }

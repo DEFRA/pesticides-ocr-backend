@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { config } from '#/config.js'
+import { createFeatureFlags } from '#/feature-flags/feature-flags.js'
 import {
   missingEmailVerificationSettings,
   warnIfEmailVerificationUnconfigured,
@@ -97,9 +98,14 @@ describe('#warnIfEmailVerificationUnconfigured', () => {
 })
 
 describe('#warnIfRegistrationGateDisabled', () => {
+  const serverWithFlags = ({ emailVerification = true } = {}) => ({
+    log: vi.fn(),
+    featureFlags: createFeatureFlags({ emailVerification })
+  })
+
   test('warns on a deployed tier when /register skips verification', () => {
     config.set('emailVerification.requiredForRegistration', false)
-    const server = { log: vi.fn() }
+    const server = serverWithFlags()
 
     warnIfRegistrationGateDisabled(server)
 
@@ -110,17 +116,28 @@ describe('#warnIfRegistrationGateDisabled', () => {
   })
 
   test('stays silent when the gate is on', () => {
-    const server = { log: vi.fn() }
+    const server = serverWithFlags()
 
     warnIfRegistrationGateDisabled(server)
 
     expect(server.log).not.toHaveBeenCalled()
   })
 
+  test('warns on a deployed tier when the emailVerification feature is off', () => {
+    const server = serverWithFlags({ emailVerification: false })
+
+    warnIfRegistrationGateDisabled(server)
+
+    expect(server.log).toHaveBeenCalledExactlyOnceWith(
+      ['email-verification', 'warn'],
+      expect.stringContaining('FEATURE_FLAG_EMAIL_VERIFICATION')
+    )
+  })
+
   test('stays silent on the local tier', () => {
     config.set('cdpEnvironment', 'local')
     config.set('emailVerification.requiredForRegistration', false)
-    const server = { log: vi.fn() }
+    const server = serverWithFlags()
 
     warnIfRegistrationGateDisabled(server)
 
