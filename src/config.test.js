@@ -101,12 +101,16 @@ describe('config startup validation', () => {
     }
   )
 
+  // On prod every flag defaults off, so only the env var can turn it on.
   test('turns a feature flag on from its FEATURE_FLAG_<NAME> env var', async () => {
+    vi.stubEnv('ENVIRONMENT', 'prod')
+    vi.stubEnv('EXTERNAL_USER_TOKEN_SECRET', 'test-secret')
     const { config } = await loadConfigWith(
       'FEATURE_FLAG_REGISTER_SEARCH',
       'true'
     )
     expect(config.get('featureFlags.registerSearch')).toBe(true)
+    expect(config.get('featureFlags.registerExport')).toBe(false)
   })
 })
 
