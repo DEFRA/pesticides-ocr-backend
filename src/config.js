@@ -5,6 +5,7 @@ import convictFormatWithValidator from 'convict-format-with-validator'
 import { convictValidateMongoUri } from '#/common/helpers/convict/validate-mongo-uri.js'
 import { convictValidateReferencePrefix } from '#/common/helpers/convict/validate-reference-prefix.js'
 import { convictValidatePositiveInt } from '#/common/helpers/convict/validate-positive-int.js'
+import { convictValidateStrictBoolean } from '#/common/helpers/convict/validate-strict-boolean.js'
 import { validateEmailVerificationConfig } from '#/common/helpers/convict/validate-email-verification.js'
 import { JOURNEY_TOKEN_HEADER } from '#/common/constants/journey-token.js'
 import {
@@ -16,6 +17,7 @@ import { buildFeatureFlagsConfigSchema } from '#/feature-flags/config-schema.js'
 convict.addFormat(convictValidateMongoUri)
 convict.addFormat(convictValidateReferencePrefix)
 convict.addFormat(convictValidatePositiveInt)
+convict.addFormat(convictValidateStrictBoolean)
 convict.addFormats(convictFormatWithValidator)
 
 const isProduction = process.env.NODE_ENV === 'production'

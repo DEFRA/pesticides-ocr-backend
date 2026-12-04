@@ -47,13 +47,13 @@ describe('buildFeatureFlagsConfigSchema', () => {
     ).toEqual({
       newThing: {
         doc: 'A new thing',
-        format: Boolean,
+        format: 'strict-boolean',
         default: false,
         env: 'FEATURE_FLAG_NEW_THING'
       },
       onByDefault: {
         doc: 'On',
-        format: Boolean,
+        format: 'strict-boolean',
         default: true,
         env: 'FEATURE_FLAG_ON_BY_DEFAULT'
       }

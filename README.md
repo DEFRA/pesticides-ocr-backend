@@ -686,12 +686,12 @@ Delivery is disabled unless **both** `GA_MEASUREMENT_ID` and `GA_API_SECRET` are
 
 Feature flags let unfinished or staged features ship turned off and be switched on per tier, without a code change. The backend is the single source of truth for both services. It gates its own routes, and it publishes the resolved values so the frontend can gate its pages and links.
 
-| Piece                                                                    | Role                                                                                                                                                                 |
-| :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`src/feature-flags/definitions.js`](./src/feature-flags/definitions.js) | The registry. Every flag is declared here, and only here: its name, description and default.                                                                         |
-| `featureFlags` in [`src/config.js`](./src/config.js)                     | Generated from the registry. Each flag is a strictly validated Boolean read from `FEATURE_FLAG_<NAME>` (e.g. `registerSearch` reads `FEATURE_FLAG_REGISTER_SEARCH`). |
-| [`src/plugins/feature-flags.js`](./src/plugins/feature-flags.js)         | Decorates `server.featureFlags` and `request.featureFlags`, and returns `404` for routes gated by a disabled flag.                                                   |
-| `GET /feature-flags`                                                     | Open endpoint returning `{ "featureFlags": { "registerSearch": false, ... } }` for the frontend.                                                                     |
+| Piece                                                                    | Role                                                                                                                                                                                                                       |
+| :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`src/feature-flags/definitions.js`](./src/feature-flags/definitions.js) | The registry. Every flag is declared here, and only here: its name, description and default.                                                                                                                               |
+| `featureFlags` in [`src/config.js`](./src/config.js)                     | Generated from the registry. Each flag is a Boolean read from `FEATURE_FLAG_<NAME>` (e.g. `registerSearch` reads `FEATURE_FLAG_REGISTER_SEARCH`), which must be exactly `true` or `false`; any other value stops start-up. |
+| [`src/plugins/feature-flags.js`](./src/plugins/feature-flags.js)         | Decorates `server.featureFlags` and `request.featureFlags`, and returns `404` for routes gated by a disabled flag.                                                                                                         |
+| `GET /feature-flags`                                                     | Open endpoint returning `{ "featureFlags": { "registerSearch": false, ... } }` for the frontend.                                                                                                                           |
 
 Every feature of the service sits behind a flag, and every flag defaults to off (on `dev` and locally, all are on; see below):
 

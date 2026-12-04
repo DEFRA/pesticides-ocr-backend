@@ -90,6 +90,17 @@ describe('config startup validation', () => {
     }
   )
 
+  // Convict's Boolean reads any string but 'false' as true, so '0' or a typo
+  // would silently switch an unreleased feature on.
+  test.each(['0', 'off', 'no', 'ture'])(
+    'refuses to start with FEATURE_FLAG_REGISTER_SEARCH=%s',
+    async (value) => {
+      await expect(
+        loadConfigWith('FEATURE_FLAG_REGISTER_SEARCH', value)
+      ).rejects.toThrow(/featureFlags\.registerSearch/)
+    }
+  )
+
   test('turns a feature flag on from its FEATURE_FLAG_<NAME> env var', async () => {
     const { config } = await loadConfigWith(
       'FEATURE_FLAG_REGISTER_SEARCH',

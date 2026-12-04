@@ -17,7 +17,7 @@ export function buildFeatureFlagsConfigSchema(
       name,
       {
         doc: definition.description,
-        format: Boolean,
+        format: 'strict-boolean',
         default: allOn || (definition.default ?? false),
         env: toFeatureFlagEnvName(name)
       }
