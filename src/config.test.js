@@ -1,5 +1,7 @@
 import { describe, test, expect, vi, afterEach } from 'vitest'
 import { pino } from 'pino'
+import { toFeatureFlagEnvName } from '#/feature-flags/config-schema.js'
+import { FEATURE_FLAG_DEFINITIONS } from '#/feature-flags/definitions.js'
 
 // The auth mode default must key off the CDP environment tier, so a deployed
 // tier can never silently fall back to the unverified mock path.
@@ -87,6 +89,29 @@ describe('config startup validation', () => {
       )
     }
   )
+
+  // Convict's Boolean reads any string but 'false' as true, so '0' or a typo
+  // would silently switch an unreleased feature on.
+  test.each(['0', 'off', 'no', 'ture'])(
+    'refuses to start with FEATURE_FLAG_REGISTER_SEARCH=%s',
+    async (value) => {
+      await expect(
+        loadConfigWith('FEATURE_FLAG_REGISTER_SEARCH', value)
+      ).rejects.toThrow(/featureFlags\.registerSearch/)
+    }
+  )
+
+  // On prod every flag defaults off, so only the env var can turn it on.
+  test('turns a feature flag on from its FEATURE_FLAG_<NAME> env var', async () => {
+    vi.stubEnv('ENVIRONMENT', 'prod')
+    vi.stubEnv('EXTERNAL_USER_TOKEN_SECRET', 'test-secret')
+    const { config } = await loadConfigWith(
+      'FEATURE_FLAG_REGISTER_SEARCH',
+      'true'
+    )
+    expect(config.get('featureFlags.registerSearch')).toBe(true)
+    expect(config.get('featureFlags.registerExport')).toBe(false)
+  })
 })
 
 describe('config email verification', () => {
@@ -276,4 +301,53 @@ describe('config log.redact in production', () => {
 
     expect(lines[0].req.headers).toEqual({ accept: '*/*' })
   })
+})
+
+// Every feature is available on dev and locally; elsewhere flags stay off unless
+// a tier opts in. The env var always wins, so a flag can still be switched off.
+describe('config featureFlags defaults per environment', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  async function loadConfigFor(environment, env = {}) {
+    vi.resetModules()
+    vi.stubEnv('ENVIRONMENT', environment)
+    // Clear any flag env vars so the defaults show.
+    for (const name of Object.keys(FEATURE_FLAG_DEFINITIONS)) {
+      vi.stubEnv(toFeatureFlagEnvName(name), undefined)
+    }
+    if (environment !== 'local') {
+      vi.stubEnv('EXTERNAL_USER_TOKEN_SECRET', 'test-secret')
+    }
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value)
+    }
+    const { config } = await import('#/config.js')
+    return config
+  }
+
+  test.each(['dev', 'local'])(
+    'turns every flag on by default on %s',
+    async (environment) => {
+      const config = await loadConfigFor(environment)
+      expect(Object.values(config.get('featureFlags'))).not.toContain(false)
+    }
+  )
+
+  test('still lets dev turn a flag off explicitly', async () => {
+    const config = await loadConfigFor('dev', {
+      FEATURE_FLAG_REGISTER_SEARCH: 'false'
+    })
+    expect(config.get('featureFlags.registerSearch')).toBe(false)
+  })
+
+  test.each(['infra-dev', 'test', 'perf-test', 'ext-test', 'prod'])(
+    'keeps flags off by default on %s',
+    async (environment) => {
+      const config = await loadConfigFor(environment)
+      expect(Object.values(config.get('featureFlags'))).not.toContain(true)
+    }
+  )
 })

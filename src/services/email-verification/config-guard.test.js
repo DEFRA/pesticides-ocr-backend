@@ -1,10 +1,12 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { config } from '#/config.js'
+import { createFeatureFlags } from '#/feature-flags/feature-flags.js'
 import {
   missingEmailVerificationSettings,
   warnIfEmailVerificationUnconfigured,
-  warnIfRegistrationGateDisabled
+  warnIfRegistrationGateDisabled,
+  warnIfRegistrationUpdateWithoutEmailVerification
 } from '#/services/email-verification/config-guard.js'
 
 const KEYS = [
@@ -97,9 +99,14 @@ describe('#warnIfEmailVerificationUnconfigured', () => {
 })
 
 describe('#warnIfRegistrationGateDisabled', () => {
+  const serverWithFlags = ({ emailVerification = true } = {}) => ({
+    log: vi.fn(),
+    featureFlags: createFeatureFlags({ emailVerification })
+  })
+
   test('warns on a deployed tier when /register skips verification', () => {
     config.set('emailVerification.requiredForRegistration', false)
-    const server = { log: vi.fn() }
+    const server = serverWithFlags()
 
     warnIfRegistrationGateDisabled(server)
 
@@ -110,19 +117,62 @@ describe('#warnIfRegistrationGateDisabled', () => {
   })
 
   test('stays silent when the gate is on', () => {
-    const server = { log: vi.fn() }
+    const server = serverWithFlags()
 
     warnIfRegistrationGateDisabled(server)
 
     expect(server.log).not.toHaveBeenCalled()
   })
 
+  test('warns on a deployed tier when the emailVerification feature is off', () => {
+    const server = serverWithFlags({ emailVerification: false })
+
+    warnIfRegistrationGateDisabled(server)
+
+    expect(server.log).toHaveBeenCalledExactlyOnceWith(
+      ['email-verification', 'warn'],
+      expect.stringContaining('FEATURE_FLAG_EMAIL_VERIFICATION')
+    )
+  })
+
   test('stays silent on the local tier', () => {
     config.set('cdpEnvironment', 'local')
     config.set('emailVerification.requiredForRegistration', false)
-    const server = { log: vi.fn() }
+    const server = serverWithFlags()
 
     warnIfRegistrationGateDisabled(server)
+
+    expect(server.log).not.toHaveBeenCalled()
+  })
+})
+
+describe('#warnIfRegistrationUpdateWithoutEmailVerification', () => {
+  const serverWithFlags = (flags) => ({
+    log: vi.fn(),
+    featureFlags: createFeatureFlags(flags)
+  })
+
+  test('warns when update is on but email verification is off', () => {
+    const server = serverWithFlags({
+      registrationUpdate: true,
+      emailVerification: false
+    })
+
+    warnIfRegistrationUpdateWithoutEmailVerification(server)
+
+    expect(server.log).toHaveBeenCalledExactlyOnceWith(
+      ['feature-flags', 'warn'],
+      expect.stringContaining('FEATURE_FLAG_EMAIL_VERIFICATION is off')
+    )
+  })
+
+  test.each([
+    [{ registrationUpdate: true, emailVerification: true }],
+    [{ registrationUpdate: false, emailVerification: false }]
+  ])('stays silent with %o', (flags) => {
+    const server = serverWithFlags(flags)
+
+    warnIfRegistrationUpdateWithoutEmailVerification(server)
 
     expect(server.log).not.toHaveBeenCalled()
   })
