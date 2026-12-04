@@ -1,0 +1,107 @@
+import { describe, test, expect, afterEach } from 'vitest'
+import Hapi from '@hapi/hapi'
+
+import { auth } from '#/auth/auth.js'
+import { requireRole } from '#/auth/require-role.js'
+import { featureFlags } from '#/plugins/feature-flags.js'
+import { getFeatureFlags } from '#/routes/feature-flags/feature-flags.js'
+
+const ok = (_request, h) => h.response({ ok: true })
+
+async function createTestServer(flags, routes) {
+  const server = Hapi.server()
+  await server.register([auth, { plugin: featureFlags, options: { flags } }])
+  server.route(routes)
+  await server.initialize()
+  return server
+}
+
+describe('feature-flags plugin', () => {
+  let server
+
+  afterEach(async () => {
+    await server?.stop({ timeout: 0 })
+    server = undefined
+  })
+
+  const gatedRoute = {
+    method: 'GET',
+    path: '/gated',
+    options: { plugins: { featureFlag: 'newThing' } },
+    handler: ok
+  }
+
+  test('serves a gated route when its flag is on', async () => {
+    server = await createTestServer({ newThing: true }, [gatedRoute])
+    const { statusCode } = await server.inject('/gated')
+    expect(statusCode).toBe(200)
+  })
+
+  test('404s a gated route when its flag is off', async () => {
+    server = await createTestServer({ newThing: false }, [gatedRoute])
+    const { statusCode } = await server.inject('/gated')
+    expect(statusCode).toBe(404)
+  })
+
+  test('404s a disabled protected route before auth, so it never 401s', async () => {
+    server = await createTestServer({ newThing: false }, [
+      {
+        ...gatedRoute,
+        options: { ...gatedRoute.options, auth: requireRole('case_officer') }
+      }
+    ])
+    const { statusCode } = await server.inject('/gated')
+    expect(statusCode).toBe(404)
+  })
+
+  test('leaves routes without a flag untouched', async () => {
+    server = await createTestServer({ newThing: false }, [
+      { method: 'GET', path: '/open', handler: ok }
+    ])
+    const { statusCode } = await server.inject('/open')
+    expect(statusCode).toBe(200)
+  })
+
+  test('exposes the flags to handlers via request.featureFlags', async () => {
+    server = await createTestServer({ newThing: true }, [
+      {
+        method: 'GET',
+        path: '/branch',
+        handler: (request, h) =>
+          h.response({ newThing: request.featureFlags.isEnabled('newThing') })
+      }
+    ])
+    const { result } = await server.inject('/branch')
+    expect(result).toEqual({ newThing: true })
+  })
+
+  test('fails start-up when a route references an undeclared flag', async () => {
+    server = Hapi.server()
+    await server.register({
+      plugin: featureFlags,
+      options: { flags: { newThing: true } }
+    })
+    server.route({
+      ...gatedRoute,
+      options: { plugins: { featureFlag: 'typo' } }
+    })
+    await expect(server.initialize()).rejects.toThrow(
+      'Unknown feature flag "typo"'
+    )
+  })
+})
+
+describe('GET /feature-flags', () => {
+  test('publishes every flag value for the frontend', async () => {
+    const server = await createTestServer(
+      { newThing: true, otherThing: false },
+      [getFeatureFlags]
+    )
+    const { statusCode, result } = await server.inject('/feature-flags')
+    expect(statusCode).toBe(200)
+    expect(result).toEqual({
+      featureFlags: { newThing: true, otherThing: false }
+    })
+    await server.stop({ timeout: 0 })
+  })
+})

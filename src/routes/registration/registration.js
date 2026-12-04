@@ -1,4 +1,6 @@
 import Joi from 'joi'
+import { FEATURE_FLAGS } from '#/feature-flags/definitions.js'
+import { withFeatureFlag } from '#/feature-flags/with-feature-flag.js'
 import Boom from '@hapi/boom'
 import { getTraceId } from '@defra/hapi-tracing'
 import {
@@ -364,7 +366,7 @@ async function requireVerifiedContactEmail(request) {
 }
 
 export const register = [
-  {
+  withFeatureFlag(FEATURE_FLAGS.REGISTRATION_JOURNEY, {
     method: 'POST',
     path: '/register',
     options: {
@@ -395,7 +397,7 @@ export const register = [
         throw Boom.internal('Failed to save registration')
       }
     }
-  },
+  }),
   // Shared route: both verified external applicants (external-bearer) and
   // case officers/admins (entra-bearer) can reach GET/PATCH
   // /registrations/{reference} — requireSharedAccess accepts either
@@ -403,7 +405,7 @@ export const register = [
   // whichever population actually authenticated (AC2-AC5 for external
   // users; case-officer roles are dataset-scoped already, see
   // requireInternalPermission). Role alone is never enough on its own.
-  {
+  withFeatureFlag(FEATURE_FLAGS.REGISTER_SEARCH, {
     method: 'GET',
     path: '/registrations/{reference}',
     options: {
@@ -428,8 +430,8 @@ export const register = [
       }
       return h.response(registration)
     }
-  },
-  {
+  }),
+  withFeatureFlag(FEATURE_FLAGS.REGISTRATION_UPDATE, {
     method: 'PATCH',
     path: '/registrations/{reference}',
     options: {
@@ -532,5 +534,5 @@ export const register = [
         throw Boom.internal('Failed to update registration')
       }
     }
-  }
+  })
 ]
