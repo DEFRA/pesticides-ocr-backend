@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 
 import { SignJWT } from 'jose'
+import { Collection } from 'mongodb'
 
 import {
   EMAIL_VERIFICATIONS_COLLECTION,
@@ -136,6 +137,76 @@ describe('External user RBAC: end-to-end flow', () => {
     expect(body.externalAccessToken).toBeTypeOf('string')
     return body.externalAccessToken
   }
+
+  const postVerify = (token, reference) =>
+    server.inject({
+      method: 'POST',
+      url: '/email-verifications/verify',
+      headers: { 'x-journey-token': journeyToken(JOURNEY) },
+      payload: { token, reference }
+    })
+
+  const linkStatus = async (token) =>
+    (
+      await server.db
+        .collection(EMAIL_VERIFICATIONS_COLLECTION)
+        .findOne({ tokenHash: hashLinkToken(token) })
+    ).status
+
+  test('a denied reference leaves the link pending, then the same link works with the right reference', async () => {
+    const reference = await submitRegistration()
+    const otherReference = await submitRegistration({
+      ...validRegistrationPayload,
+      primaryContact: {
+        ...validRegistrationPayload.primaryContact,
+        contactEmail: 'someone.else@example.com'
+      }
+    })
+    const token = await seedPendingVerification(server.db)
+
+    const denied = await postVerify(token, otherReference)
+    expect(denied.statusCode).toBe(403)
+    expect(await linkStatus(token)).toBe(STATUS.PENDING)
+
+    const retry = await postVerify(token, reference)
+    expect(retry.statusCode).toBe(200)
+    expect(JSON.parse(retry.payload).externalAccessToken).toBeTypeOf('string')
+    expect(await linkStatus(token)).toBe(STATUS.VERIFIED)
+  })
+
+  test('a non-existent reference gets the same 403 and the link still works afterwards', async () => {
+    const reference = await submitRegistration()
+    const token = await seedPendingVerification(server.db)
+
+    const missing = await postVerify(token, 'PPP-NO0-NE0')
+    expect(missing.statusCode).toBe(403)
+    expect(await linkStatus(token)).toBe(STATUS.PENDING)
+
+    const retry = await postVerify(token, reference)
+    expect(retry.statusCode).toBe(200)
+  })
+
+  test('a failure creating the grant leaves the link pending and creates no access', async () => {
+    const reference = await submitRegistration()
+    const token = await seedPendingVerification(server.db)
+    const grantSpy = vi
+      .spyOn(Collection.prototype, 'updateOne')
+      .mockRejectedValueOnce(new Error('transient database failure'))
+
+    const failed = await postVerify(token, reference)
+    grantSpy.mockRestore()
+
+    expect(failed.statusCode).toBe(500)
+    expect(await linkStatus(token)).toBe(STATUS.PENDING)
+    expect(
+      await server.db
+        .collection(REGISTRATION_ACCESS_COLLECTION)
+        .countDocuments({})
+    ).toBe(0)
+
+    const retry = await postVerify(token, reference)
+    expect(retry.statusCode).toBe(200)
+  })
 
   test('full flow: register, verify for the reference, view and edit own registration', async () => {
     const reference = await submitRegistration()
@@ -425,6 +496,52 @@ describe('External user RBAC: end-to-end flow', () => {
       expect(await updateEntryOf(reference)).toBeNull()
     })
 
+    test('409 for a stale version, changing nothing and writing no history', async () => {
+      const reference = await submitRegistration()
+      const first = await officerPatch(reference, {
+        version: 1,
+        businessName: 'First Update'
+      })
+      expect(first.statusCode).toBe(200)
+
+      const stale = await officerPatch(reference, {
+        version: 1,
+        businessName: 'Stale Update'
+      })
+
+      expect(stale.statusCode).toBe(409)
+      expect(await registrations.findOne({ reference })).toMatchObject({
+        version: 2,
+        businessName: 'First Update'
+      })
+      const history = await server.db
+        .collection(OCR_REGISTRATION_HISTORY_COLLECTION)
+        .find({ reference, operation: HISTORY_OPERATION.UPDATE })
+        .toArray()
+      expect(history).toHaveLength(1)
+      expect(history[0]).toMatchObject({ version: 2 })
+    })
+
+    test('404 for a soft-deleted registration, changing nothing and writing no history', async () => {
+      const reference = await submitRegistration()
+      await registrations.updateOne(
+        { reference },
+        { $set: { isDeleted: true } }
+      )
+
+      const response = await officerPatch(reference, {
+        version: 1,
+        businessName: 'Edit After Delete'
+      })
+
+      expect(response.statusCode).toBe(404)
+      expect(await registrations.findOne({ reference })).toMatchObject({
+        version: 1,
+        businessName: validRegistrationPayload.businessName
+      })
+      expect(await updateEntryOf(reference)).toBeNull()
+    })
+
     test('400 when version is missing', async () => {
       const reference = await submitRegistration()
 
@@ -496,12 +613,12 @@ describe('External user RBAC: end-to-end flow', () => {
   // PATCH must leave a record POST /register would have accepted: the
   // changes are merged into the stored record and the result validated
   // against the full schema, so cross-field rules still apply.
-  test('PATCH rejects a change that breaks a cross-field rule (mainCustomer)', async () => {
-    const { mainCustomer: _omitted, ...withoutMainCustomer } =
+  test('PATCH rejects a change that breaks a cross-field rule (usingPPPs)', async () => {
+    const { usingPPPs: _omitted, ...withoutUsingPPPs } =
       validRegistrationPayload
     const reference = await submitRegistration({
-      ...withoutMainCustomer,
-      businessActivities: ['seller-amateur']
+      ...withoutUsingPPPs,
+      businessActivities: ['selling']
     })
     const accessToken = await verifyForReference(reference)
 
@@ -509,24 +626,22 @@ describe('External user RBAC: end-to-end flow', () => {
       method: 'PATCH',
       url: `/registrations/${reference}`,
       headers: { authorization: `Bearer ${accessToken}` },
-      payload: { version: 1, businessActivities: ['manufacture'] }
+      payload: { version: 1, businessActivities: ['using', 'selling'] }
     })
     expect(response.statusCode).toBe(400)
   })
 
-  test('PATCH rejects a change that breaks a cross-field rule (quantity)', async () => {
-    const { quantity: _omitted, ...withoutQuantity } = validRegistrationPayload
-    const reference = await submitRegistration({
-      ...withoutQuantity,
-      addressActivities: ['store']
-    })
+  test('PATCH rejects a change that breaks a cross-field rule (sub-sectors)', async () => {
+    const reference = await submitRegistration(validRegistrationPayload)
     const accessToken = await verifyForReference(reference)
+    const { agriSubsectors: _omitted, ...usingPPPs } =
+      validRegistrationPayload.usingPPPs
 
     const response = await server.inject({
       method: 'PATCH',
       url: `/registrations/${reference}`,
       headers: { authorization: `Bearer ${accessToken}` },
-      payload: { version: 1, addressActivities: ['use', 'store'] }
+      payload: { version: 1, usingPPPs }
     })
     expect(response.statusCode).toBe(400)
   })

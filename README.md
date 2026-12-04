@@ -135,37 +135,74 @@ Public, called by the frontend to submit an application. It needs the frontend's
 
 ```json
 {
-  "businessActivities": ["manufacture", "market"],
-  "mainCustomer": "professional",
+  "businessActivities": ["using", "selling"],
   "businessName": "Company Name",
   "address": {
     "addressLine1": "1 Example Street",
     "addressLine2": "Village",
     "addressTown": "Town",
     "addressCounty": "County",
-    "addressPostcode": "AB12 3CD"
+    "addressPostcode": "AB12 3CD",
+    "addressRegion": "england"
   },
   "primaryContact": {
     "contactName": "Full Name",
+    "contactJobTitle": "Farm manager",
     "contactTelephone": "01234567890",
     "contactEmail": "contact@example.com"
   },
-  "addressActivities": ["use", "store"],
-  "quantity": {
-    "quantityType": "area",
-    "quantity": "50"
-  },
-  "professionalSectors": ["agriculture-horticulture"],
-  "memberSchemes": ["BASIS"],
-  "additionalAddresses": []
+  "usingPPPs": {
+    "whoApplies": "contractor",
+    "contractor": {
+      "contractorName": "Contractor Ltd",
+      "address": {
+        "addressLine1": "2 Example Road",
+        "addressTown": "Town",
+        "addressPostcode": "AB12 3CE",
+        "addressRegion": "wales"
+      }
+    },
+    "professionalSectors": [
+      "agriculture",
+      "forestry",
+      "Golf course maintenance"
+    ],
+    "agriSubsectors": ["arable", "potatoes"],
+    "memberSchemes": ["red-tractor"],
+    "storing": ["own", "third-party"],
+    "storageLocation": ["main-address", "another-address"],
+    "ownStorageAddresses": [
+      {
+        "addressLine1": "Unit 4",
+        "addressTown": "Town",
+        "addressPostcode": "AB12 3CF",
+        "addressRegion": "scotland"
+      }
+    ],
+    "storageContact": {
+      "contactName": "Full Name",
+      "contactJobTitle": "",
+      "contactTelephone": "01234567890",
+      "contactEmail": "storage@example.com",
+      "businessName": "Storage Ltd"
+    },
+    "quantity": "60-149"
+  }
 }
 ```
 
-Some answers are only required when the journey asks for them:
+This is the frontend journey's answers (v1.4). Some are only required when the journey asks for them, and an answer to a page the journey skipped is rejected:
 
-- `mainCustomer` is optional when `businessActivities` includes `seller-amateur`.
-- `quantity` is required only when `addressActivities` includes `use`.
-- `professionalSectors` is either a list of sector codes, or a list holding just the applicant's own description under Other (1 to 100 characters).
+- `address` is either an address in Great Britain, with `addressRegion` (`england`, `scotland` or `wales`), or `{ "internationalAddress": "..." }`, free text up to 500 characters. `addressCounty` is optional and only comes from an address lookup.
+- `contactJobTitle` is optional on any contact, trimmed, and may be empty (up to 100 characters).
+- `usingPPPs` is required when `businessActivities` includes `using`.
+- `contractor` is required when `whoApplies` is `contractor`.
+- `agriSubsectors`, `amenitySubsectors` and `hortiSubsectors` are required when `professionalSectors` includes `agriculture`, `amenity` or `horticulture`.
+- `memberSchemes` is required (it can be empty, meaning none) unless `amenity` is the only one of those three sectors.
+- `professionalSectors`, the sub-sectors and `memberSchemes` are the ticked codes followed by at most one answer of the applicant's own from the page's Other box (1 to 100 characters).
+- `storing` can include `no` only on its own. `storageLocation` is required when it includes `own`, and `storageContact` when it includes `third-party`.
+- `ownStorageAddresses` (1 to 20 addresses) is required when `storageLocation` includes `another-address`.
+- `quantity` is a band of litres or kilograms used a year: `1-29`, `30-59`, `60-149`, `150-399` or `400-plus`.
 
 Answers that are sent are always validated. The allowed values are in `src/common/constants/registration-answers.js`.
 
@@ -263,7 +300,7 @@ A shared route (see [External-user RBAC](#external-user-rbac)): accepts **either
 
 ### PATCH /registrations/{reference} (shared: case officer or applicant)
 
-Same auth as the `GET` above. The body must include the **`version` from the caller's own most recent `GET`** of this registration (optimistic concurrency, same rule as `DELETE` below), plus the changed fields. Unlike the old `unknown(true)` behaviour, the payload is validated against an explicit field schema: unknown or dotted keys (e.g. `"primaryContact.contactEmail"`) are rejected with `400` rather than silently accepted.
+Same auth as the `GET` above. The body must include the **`version` from the caller's own most recent `GET`** of this registration (optimistic concurrency, same rule as `DELETE` below), plus the changed fields. Unlike the old `unknown(true)` behaviour, the payload is validated against an explicit field schema: unknown or dotted keys (e.g. `"primaryContact.contactEmail"`) are rejected with `400` rather than silently accepted. The editable fields are `businessActivities`, `businessName`, `address`, `primaryContact` and `usingPPPs`, which is replaced as a whole.
 
 ```json
 {
@@ -811,6 +848,26 @@ Versions start at 1 when a registration is created, and each successful change a
 ### Version conflicts
 
 `update` and `softDelete` also require `expectedVersion`: the version the caller loaded, a non-negative integer. The change is made only if the registration is still at that version, so two people editing the same registration can't overwrite each other's changes. If it has changed since, nothing is saved and the call rejects with a `VersionConflictError` (`src/repositories/version-conflict-error.js`), with `code: 'VERSION_CONFLICT'`, the `reference`, the `expectedVersion` and the `currentVersion`. APIs should return it as `409 Conflict`. A registration that doesn't exist, or is deleted, isn't a conflict: the call returns `null` (`404 Not Found`). Inside `withTransaction`, a conflict rolls back the whole transaction, like any other failure.
+
+## Data-access boundary
+
+Registration data is reached only through `src/repositories` (routes → services → repositories → MongoDB), so audit history, soft-delete, transactions and version checks aren't bypassed by normal application code. `npm run lint` (part of the pull request checks) fails if application code outside the exceptions below:
+
+- imports the `mongodb` or `mongo-locks` packages,
+- imports the `OCR_REGISTRATION_COLLECTION`, `OCR_REGISTRATION_HISTORY_COLLECTION`, `REGISTRATION_ACCESS_COLLECTION` or `AUDIT_HISTORY_COLLECTION` names from `src/common/constants/collections.js`, or
+- opens one of those collections by name with `.collection('ocr-registration…')` or `.collection('audit_history')`, or
+- loads the driver or `collections.js` with a dynamic `import()`, which the rules can't check.
+
+Use `request.registrations` instead. The rules and the exceptions are in `eslint.config.js`, and `eslint.config.test.js` checks that they fail as intended. The exceptions are explicit:
+
+| Exception                                                                                             | Why                                                      |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `src/repositories/**`                                                                                 | the persistence layer                                    |
+| `src/plugins/mongodb.js`                                                                              | opens the connection and builds the repositories         |
+| `src/**/*.test.js`, `scripts/delete-seed.test.js`, `src/routes/registration/registration.fixtures.js` | seed, check and clean up test data                       |
+| `scripts/seed.js`, `scripts/delete-seed.js`                                                           | development-only seed data, which the service never runs |
+
+The rule applies to user (registration) data only. The email-verification (`ocr-email-verifications`, `ocr-email-verification-rate-limits`) and metrics collections aren't user data and aren't restricted, so their services still use `request.db` directly. Access grants (`ocr-registration-access`) are restricted, and go through `src/repositories/registration-access.js` rather than the audited repository. Lint can't see through a variable collection name or a raw `request.db` handle, so review those in code review. `createRegistrationAccessRepository({ db: request.db })` in `src/auth/require-own-registration.js`, `src/routes/registration/registration.js` and `src/routes/email-verification/email-verifications.js` hands the handle to a repository and is an approved technical exception. A new exception needs a reviewed change to the list in `eslint.config.js`, with the reason added to this table; don't disable the rule inline.
 
 ## Database seeding
 

@@ -415,6 +415,108 @@ describe('email verification: audit events and metrics', () => {
     })
   })
 
+  describe('verifying a link with a reference (external-user RBAC entitlement)', () => {
+    const REGISTRATION_COLLECTION = 'ocr-registration'
+    const REFERENCE = 'PPP-ENT-001'
+
+    const seedRegistration = (contactEmail, reference = REFERENCE) =>
+      server.db.collection(REGISTRATION_COLLECTION).insertOne({
+        reference,
+        version: 1,
+        businessName: 'Entitlement Test Co',
+        primaryContact: { contactEmail }
+      })
+
+    const verifyWithReference = (token, reference) =>
+      server.inject({
+        method: 'POST',
+        url: '/email-verifications/verify',
+        headers: journeyHeaders(JOURNEY),
+        payload: { token, reference }
+      })
+
+    beforeEach(async () => {
+      config.set('externalUser.tokenSecret', 'external-user-test-secret')
+      await server.db.collection(REGISTRATION_COLLECTION).deleteMany({})
+    })
+
+    test('records VERIFIED once access is granted', async () => {
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+
+      const response = await verifyWithReference(token, REFERENCE)
+
+      expect(response.statusCode).toBe(200)
+      expect(audited(EMAIL_VERIFICATION_VERIFIED)).toEqual([
+        {
+          event: EMAIL_VERIFICATION_VERIFIED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH,
+          sameJourney: true
+        }
+      ])
+      expect(counted(METRICS.VERIFIED)).toEqual([{ value: 1, dimensions: {} }])
+    })
+
+    test('does not record VERIFIED when the reference is denied, and still does not use up the link', async () => {
+      await seedRegistration('someone-else@example.com', 'PPP-OTH-001')
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+
+      const denied = await verifyWithReference(token, 'PPP-OTH-001')
+
+      expect(denied.statusCode).toBe(403)
+      expect(audited(EMAIL_VERIFICATION_VERIFIED)).toEqual([])
+      expect(counted(METRICS.VERIFIED)).toEqual([])
+    })
+
+    test('records VERIFIED only once, not twice, when a denied attempt is followed by a successful retry', async () => {
+      await seedRegistration('someone-else@example.com', 'PPP-OTH-001')
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+
+      await verifyWithReference(token, 'PPP-OTH-001')
+      const retry = await verifyWithReference(token, REFERENCE)
+
+      expect(retry.statusCode).toBe(200)
+      expect(audited(EMAIL_VERIFICATION_VERIFIED)).toEqual([
+        {
+          event: EMAIL_VERIFICATION_VERIFIED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH,
+          sameJourney: true
+        }
+      ])
+      expect(counted(METRICS.VERIFIED)).toEqual([{ value: 1, dimensions: {} }])
+    })
+
+    test('does not record VERIFIED when the grant fails, then records it once on the successful retry (no double-counting a restored link)', async () => {
+      await seedRegistration(EMAIL)
+      const token = await sendLink()
+      clearRecorded()
+      vi.spyOn(Collection.prototype, 'updateOne').mockRejectedValueOnce(
+        new Error('transient database failure')
+      )
+
+      const failed = await verifyWithReference(token, REFERENCE)
+      const retry = await verifyWithReference(token, REFERENCE)
+
+      expect(failed.statusCode).toBe(500)
+      expect(retry.statusCode).toBe(200)
+      expect(audited(EMAIL_VERIFICATION_VERIFIED)).toEqual([
+        {
+          event: EMAIL_VERIFICATION_VERIFIED,
+          journeyId: JOURNEY,
+          emailHash: EMAIL_HASH,
+          sameJourney: true
+        }
+      ])
+      expect(counted(METRICS.VERIFIED)).toEqual([{ value: 1, dimensions: {} }])
+    })
+  })
   describe('when auditing or metrics fail', () => {
     // Every outcome, with its status, so a failure in either can be shown to
     // change none of them.
