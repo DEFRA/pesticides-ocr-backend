@@ -93,26 +93,34 @@ export function markVerified(db, { tokenHash, now }) {
 // re-check in grantAccessAndIssueToken denies, then this restores — the link
 // is superseded instead of reopened: the cap must still win even though the
 // denial that reached it happened before the restore, not after.
+//
+// maxAttempts is required: the cap is a security control, so a missing or
+// invalid value throws rather than silently reopening the link unconditioned
+// (fail closed, not fail open).
 export function restorePending(
   db,
   { tokenHash, verifiedAt, now, maxAttempts }
 ) {
+  if (!Number.isInteger(maxAttempts) || maxAttempts <= 0) {
+    throw new TypeError(
+      'restorePending requires a positive integer maxAttempts'
+    )
+  }
+
   const capReached = { $gte: [DENIED_ATTEMPTS_FIELD, maxAttempts] }
   return records(db).updateOne(
     { tokenHash, status: STATUS.VERIFIED, verifiedAt },
-    maxAttempts === undefined
-      ? { $set: { status: STATUS.PENDING, verifiedAt: null } }
-      : [
-          {
-            $set: {
-              status: {
-                $cond: [capReached, STATUS.SUPERSEDED, STATUS.PENDING]
-              },
-              verifiedAt: null,
-              supersededAt: { $cond: [capReached, now, '$supersededAt'] }
-            }
-          }
-        ]
+    [
+      {
+        $set: {
+          status: {
+            $cond: [capReached, STATUS.SUPERSEDED, STATUS.PENDING]
+          },
+          verifiedAt: null,
+          supersededAt: { $cond: [capReached, now, '$supersededAt'] }
+        }
+      }
+    ]
   )
 }
 

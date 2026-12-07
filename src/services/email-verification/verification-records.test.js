@@ -264,7 +264,12 @@ describe('#restorePending', () => {
   test('reopens a link this attempt verified, so it can be used again', async () => {
     const { tokenHash } = await verifiedLink()
 
-    await restorePending(db, { tokenHash, verifiedAt: LATER })
+    await restorePending(db, {
+      tokenHash,
+      verifiedAt: LATER,
+      now: new Date('2026-10-15T10:05:00.000Z'),
+      maxAttempts: 3
+    })
 
     expect(await findByTokenHash(db, tokenHash)).toMatchObject({
       status: STATUS.PENDING,
@@ -278,7 +283,9 @@ describe('#restorePending', () => {
 
     await restorePending(db, {
       tokenHash,
-      verifiedAt: new Date('2026-10-15T10:05:00.000Z')
+      verifiedAt: new Date('2026-10-15T10:05:00.000Z'),
+      now: new Date('2026-10-15T10:10:00.000Z'),
+      maxAttempts: 3
     })
 
     expect(await findByTokenHash(db, tokenHash)).toMatchObject({
@@ -323,6 +330,27 @@ describe('#restorePending', () => {
       supersededAt
     })
   })
+
+  test.each([undefined, null, 0, -1, 1.5, 'three'])(
+    'throws rather than restoring unconditionally when maxAttempts is %p',
+    async (maxAttempts) => {
+      const { tokenHash } = await verifiedLink()
+
+      expect(() =>
+        restorePending(db, {
+          tokenHash,
+          verifiedAt: LATER,
+          now: new Date('2026-10-15T10:10:00.000Z'),
+          maxAttempts
+        })
+      ).toThrow(TypeError)
+
+      expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+        status: STATUS.VERIFIED,
+        verifiedAt: LATER
+      })
+    }
+  )
 })
 
 describe('#recordDeniedAttempt', () => {
