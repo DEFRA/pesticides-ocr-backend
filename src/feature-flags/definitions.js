@@ -14,6 +14,7 @@
 // The frontend reads these values via GET /feature-flags and declares the names it uses in pesticides-ocr-frontend src/server/common/constants/feature-flags.js.
 // Renaming or removing a flag here turns it off in the frontend (it logs a warning), so change both services together.
 export const FEATURE_FLAGS = Object.freeze({
+  ADMIN_DASHBOARD: 'adminDashboard',
   EMAIL_VERIFICATION: 'emailVerification',
   FEEDBACK: 'feedback',
   JOURNEY_METRICS_EVENTS: 'journeyMetricsEvents',
@@ -37,6 +38,9 @@ export const ALL_FEATURES_ON_ENVIRONMENTS = Object.freeze(['local', 'dev'])
 const definition = (description) => ({ description, default: false })
 
 export const FEATURE_FLAG_DEFINITIONS = Object.freeze({
+  [FEATURE_FLAGS.ADMIN_DASHBOARD]: definition(
+    'Case-officer dashboard landing page. Backend: none. Frontend: /dashboard (also the post-sign-in landing page).'
+  ),
   [FEATURE_FLAGS.EMAIL_VERIFICATION]: definition(
     'Contact email verification. Backend: /email-verifications, /email-verifications/verify and /email-verifications/current. Frontend: /verify-email.'
   ),

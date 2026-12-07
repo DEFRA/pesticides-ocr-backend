@@ -697,6 +697,7 @@ Every feature of the service sits behind a flag, and every flag defaults to off 
 
 | Flag                   | Backend routes                                                                                                | Frontend pages                                                 |
 | :--------------------- | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------- |
+| `adminDashboard`       | none                                                                                                          | `/dashboard`                                                   |
 | `emailVerification`    | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                             |
 | `feedback`             | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them          |
 | `journeyMetricsEvents` | `POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`                                          | none; `/start` and `/not-eligible` skip their beacons when off |
