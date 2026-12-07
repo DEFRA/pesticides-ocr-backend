@@ -7,7 +7,7 @@ export const convictValidateStrictBoolean = {
   name: 'strict-boolean',
   validate: function validateStrictBoolean(value) {
     if (typeof value !== 'boolean') {
-      throw new Error("must be 'true' or 'false'")
+      throw new TypeError("must be 'true' or 'false'")
     }
   },
   coerce: (value) =>

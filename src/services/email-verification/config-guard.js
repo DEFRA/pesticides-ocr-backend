@@ -1,6 +1,8 @@
 import { config } from '#/config.js'
 import { FEATURE_FLAGS } from '#/feature-flags/definitions.js'
 
+const EMAIL_VERIFICATION_WARN_TAGS = ['email-verification', 'warn']
+
 // Settings email verification can't work without, by env var name. Each
 // defaults to empty so no environment-specific value lives in code; a request
 // on a tier missing any of them is refused rather than half-working.
@@ -30,7 +32,7 @@ export function warnIfEmailVerificationUnconfigured(server) {
 
   for (const envName of missingEmailVerificationSettings()) {
     server.log(
-      ['email-verification', 'warn'],
+      EMAIL_VERIFICATION_WARN_TAGS,
       `${envName} is not configured — email verification requests will be refused`
     )
   }
@@ -43,12 +45,15 @@ export function warnIfRegistrationGateDisabled(server) {
 
   if (!config.get('emailVerification.requiredForRegistration')) {
     server.log(
-      ['email-verification', 'warn'],
+      EMAIL_VERIFICATION_WARN_TAGS,
       'EMAIL_VERIFICATION_REQUIRED_FOR_REGISTRATION is false — POST /register accepts unverified email addresses'
     )
-  } else if (!server.featureFlags.isEnabled(FEATURE_FLAGS.EMAIL_VERIFICATION)) {
+    return
+  }
+
+  if (!server.featureFlags.isEnabled(FEATURE_FLAGS.EMAIL_VERIFICATION)) {
     server.log(
-      ['email-verification', 'warn'],
+      EMAIL_VERIFICATION_WARN_TAGS,
       'FEATURE_FLAG_EMAIL_VERIFICATION is off — POST /register accepts unverified email addresses'
     )
   }
