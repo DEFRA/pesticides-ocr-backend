@@ -568,7 +568,7 @@ The frontend records journey and feedback events, each at most once per session:
 | `POST /metrics/feedback-starts`      | opening the feedback survey via the frontend `/feedback` route |
 | `POST /metrics/feedback-returns`     | visiting the survey's return page, `/feedback/thank-you`       |
 
-These are public, as applicants aren't signed in. When `JOURNEY_TOKEN_SECRET` is set (the same value on the frontend), each must carry the frontend's signed per-session token in an `x-journey-token` header: a missing or forged token is a `401`, and a repeated one is stored once. Only a timestamp is stored, plus the token's session nonce when the token is required. All return `204`.
+These are public, as applicants aren't signed in. The journey beacons are gated by the `journeyMetricsEvents` feature flag and the feedback beacons by `feedback`; a disabled beacon returns `404`. When `JOURNEY_TOKEN_SECRET` is set (the same value on the frontend), each must carry the frontend's signed per-session token in an `x-journey-token` header: a missing or forged token is a `401`, and a repeated one is stored once. Only a timestamp is stored, plus the token's session nonce when the token is required. All return `204`.
 
 The read endpoints need case-officer bearer auth and accept optional inclusive `?from=` and `?to=` ISO dates:
 
@@ -695,21 +695,22 @@ Feature flags let unfinished or staged features ship turned off and be switched 
 
 Every feature of the service sits behind a flag, and every flag defaults to off (on `dev` and locally, all are on; see below):
 
-| Flag                  | Backend routes                                                                                                | Frontend pages                                                 |
-| :-------------------- | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------- |
-| `emailVerification`   | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                             |
-| `feedback`            | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them          |
-| `registerExport`      | `GET /export`                                                                                                 | `/search/export`, and its link                                 |
-| `registerSearch`      | `GET /search`, `GET /registrations/{reference}` (also served by `registrationUpdate`)                         | `/search`, and its dashboard link                              |
-| `registrationDelete`  | `DELETE /registrations/{reference}`                                                                           | none yet                                                       |
-| `registrationHistory` | `GET /registrations/{reference}/history`                                                                      | none yet                                                       |
-| `registrationJourney` | `POST /register`                                                                                              | `/start` to `/check-answers`, `/confirmation`, `/not-eligible` |
-| `registrationUpdate`  | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                  |
-| `serviceMetrics`      | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                   |
+| Flag                   | Backend routes                                                                                                | Frontend pages                                                 |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------- |
+| `emailVerification`    | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                             |
+| `feedback`             | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them          |
+| `journeyMetricsEvents` | `POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`                                          | none; `/start` and `/not-eligible` skip their beacons when off |
+| `registerExport`       | `GET /export`                                                                                                 | `/search/export`, and its link                                 |
+| `registerSearch`       | `GET /search`, `GET /registrations/{reference}` (also served by `registrationUpdate`)                         | `/search`, and its dashboard link                              |
+| `registrationDelete`   | `DELETE /registrations/{reference}`                                                                           | none yet                                                       |
+| `registrationHistory`  | `GET /registrations/{reference}/history`                                                                      | none yet                                                       |
+| `registrationJourney`  | `POST /register`                                                                                              | `/start` to `/check-answers`, `/confirmation`, `/not-eligible` |
+| `registrationUpdate`   | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                  |
+| `serviceMetrics`       | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                   |
 
 **Dependent flags.** The applicant update journey needs both `registrationUpdate` and `emailVerification`: applicants get access to their registration only by verifying their email (`POST /email-verifications/verify`). With `registrationUpdate` on and `emailVerification` off, only case officers can update registrations, and the backend logs a warning at start-up. Turn the two on together.
 
-Always on: `/health`, `/whoami`, `/feature-flags`, and the journey-start and not-eligible beacons (`POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`).
+Always on: `/health`, `/whoami` and `/feature-flags`.
 
 Gate routes with `withFeatureFlag`, which sets the route's `options.plugins.featureFlag`. Whole route modules are gated where they're registered, in [`src/plugins/router.js`](./src/plugins/router.js); a module mixing features gates each route (see `src/routes/registration/registration.js`):
 

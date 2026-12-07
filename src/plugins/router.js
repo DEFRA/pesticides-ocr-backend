@@ -35,8 +35,7 @@ export const router = {
       warnIfRegistrationUpdateWithoutEmailVerification(server)
       // Every feature route is gated by its flag; a disabled feature answers 404.
       // registration.js gates its routes individually, as it mixes features.
-      // Ungated: health, whoami, the feature flags themselves, and the
-      // journey-start / not-eligible beacons, which measure the journey.
+      // Ungated: health, whoami and the feature flags themselves.
       server.route(
         [health]
           .concat(register)
@@ -65,8 +64,12 @@ export const router = {
               ...metricsJourneys
             ])
           )
-          .concat(metricsJourneyStartEvents)
-          .concat(metricsJourneyNotEligibleEvents)
+          .concat(
+            withFeatureFlag(FEATURE_FLAGS.JOURNEY_METRICS_EVENTS, [
+              ...metricsJourneyStartEvents,
+              ...metricsJourneyNotEligibleEvents
+            ])
+          )
           .concat(
             withFeatureFlag(FEATURE_FLAGS.FEEDBACK, metricsFeedbackEvents)
           )

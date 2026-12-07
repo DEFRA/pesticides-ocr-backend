@@ -41,6 +41,8 @@ describe('router with every feature flag off', () => {
     ['GET', '/metrics/journey-starts'],
     ['GET', '/metrics/journey-not-eligible'],
     ['GET', '/metrics/journeys'],
+    ['POST', '/metrics/journey-starts'],
+    ['POST', '/metrics/journey-not-eligible'],
     ['POST', '/metrics/feedback-starts'],
     ['POST', '/metrics/feedback-returns'],
     ['POST', '/email-verifications'],
@@ -54,9 +56,7 @@ describe('router with every feature flag off', () => {
   test.each([
     ['GET', '/health'],
     ['GET', '/whoami'],
-    ['GET', '/feature-flags'],
-    ['POST', '/metrics/journey-starts'],
-    ['POST', '/metrics/journey-not-eligible']
+    ['GET', '/feature-flags']
   ])('%s %s is not gated', async (method, url) => {
     const { statusCode } = await server.inject({ method, url })
     expect(statusCode).not.toBe(404)

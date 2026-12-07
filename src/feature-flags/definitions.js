@@ -16,6 +16,7 @@
 export const FEATURE_FLAGS = Object.freeze({
   EMAIL_VERIFICATION: 'emailVerification',
   FEEDBACK: 'feedback',
+  JOURNEY_METRICS_EVENTS: 'journeyMetricsEvents',
   REGISTER_EXPORT: 'registerExport',
   REGISTER_SEARCH: 'registerSearch',
   REGISTRATION_DELETE: 'registrationDelete',
@@ -41,6 +42,9 @@ export const FEATURE_FLAG_DEFINITIONS = Object.freeze({
   ),
   [FEATURE_FLAGS.FEEDBACK]: definition(
     'Service feedback. Backend: POST /metrics/feedback-starts and /metrics/feedback-returns. Frontend: /feedback and /feedback/thank-you, and links to them.'
+  ),
+  [FEATURE_FLAGS.JOURNEY_METRICS_EVENTS]: definition(
+    'Journey metrics beacons. Backend: POST /metrics/journey-starts and POST /metrics/journey-not-eligible. Frontend: no pages; the /start and /not-eligible pages skip their beacons.'
   ),
   [FEATURE_FLAGS.REGISTER_EXPORT]: definition(
     'Case-officer CSV export of the register. Backend: GET /export. Frontend: /search/export and its link.'
