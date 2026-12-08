@@ -2,7 +2,10 @@ import { createLogger } from '#/common/helpers/logging/logger.js'
 import { config } from '#/config.js'
 import {
   EMAIL_VERIFICATION_REJECTED,
-  EMAIL_VERIFICATION_VERIFIED
+  EMAIL_VERIFICATION_RESTORED,
+  EMAIL_VERIFICATION_RESTORE_FAILED,
+  EMAIL_VERIFICATION_VERIFIED,
+  REGISTRATION_ACCESS_DENIED
 } from '#/common/constants/audit-events.js'
 import {
   TOKEN_ALREADY_USED,
@@ -70,6 +73,38 @@ export function recordVerified({ journeyId, email, sameJourney }) {
     sameJourney
   })
   countEmailVerification(METRICS.VERIFIED)
+}
+
+// Audits and counts a denied entitlement check (POST /email-verifications/verify
+// with a reference): the verified email does not match any registration the
+// applicant can access. One event covers both "no such registration" and
+// "not the applicant's" — the payload carries neither the reference nor which
+// case occurred, matching the identical 403 response (see entitlement.js and
+// magic-link-api-design.md §6.6). The link itself is left untouched by the
+// caller, so this is not a final outcome and is recorded separately from
+// recordVerifyRejected.
+export function recordAccessDenied({ journeyId, email }) {
+  auditEmailVerification(REGISTRATION_ACCESS_DENIED, { journeyId, email })
+  countEmailVerification(METRICS.ACCESS_DENIED)
+}
+
+// Audits and counts a link being put back to PENDING after a later failure
+// (grant or token issue) so the applicant can retry with the same link.
+export function recordRestored({ journeyId, email }) {
+  auditEmailVerification(EMAIL_VERIFICATION_RESTORED, { journeyId, email })
+  countEmailVerification(METRICS.RESTORED)
+}
+
+// Audits and counts a failed restore: the applicant's link is left spent with
+// no access granted. Previously only a log line (see restoreLinkSafely in
+// email-verifications.js); this makes the failure visible in the audit trail
+// and in metrics too.
+export function recordRestoreFailed({ journeyId, email }) {
+  auditEmailVerification(EMAIL_VERIFICATION_RESTORE_FAILED, {
+    journeyId,
+    email
+  })
+  countEmailVerification(METRICS.RESTORE_FAILED)
 }
 
 // Derives a stable external-user "subject" from a verified email address —

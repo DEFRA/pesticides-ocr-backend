@@ -29,7 +29,8 @@ const REPOSITORY_BOUNDARY_EXCEPTIONS = [
   'src/routes/registration/registration.fixtures.js',
   'scripts/delete-seed.test.js',
   'scripts/seed.js',
-  'scripts/delete-seed.js'
+  'scripts/delete-seed.js',
+  'scripts/test-external-user-flow.js'
 ]
 
 export const repositoryBoundary = {

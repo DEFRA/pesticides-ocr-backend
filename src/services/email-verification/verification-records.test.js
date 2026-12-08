@@ -16,6 +16,7 @@ import {
   findRecentVerification,
   insertSendingRecord,
   markVerified,
+  recordDeniedAttempt,
   restorePending
 } from '#/services/email-verification/verification-records.js'
 
@@ -80,6 +81,7 @@ describe('#insertSendingRecord', () => {
       expiresAt,
       verifiedAt: null,
       supersededAt: null,
+      deniedAttempts: 0,
       purgeAt: new Date('2026-10-16T10:00:00.000Z')
     })
   })
@@ -262,7 +264,12 @@ describe('#restorePending', () => {
   test('reopens a link this attempt verified, so it can be used again', async () => {
     const { tokenHash } = await verifiedLink()
 
-    await restorePending(db, { tokenHash, verifiedAt: LATER })
+    await restorePending(db, {
+      tokenHash,
+      verifiedAt: LATER,
+      now: new Date('2026-10-15T10:05:00.000Z'),
+      maxAttempts: 3
+    })
 
     expect(await findByTokenHash(db, tokenHash)).toMatchObject({
       status: STATUS.PENDING,
@@ -276,13 +283,173 @@ describe('#restorePending', () => {
 
     await restorePending(db, {
       tokenHash,
-      verifiedAt: new Date('2026-10-15T10:05:00.000Z')
+      verifiedAt: new Date('2026-10-15T10:05:00.000Z'),
+      now: new Date('2026-10-15T10:10:00.000Z'),
+      maxAttempts: 3
     })
 
     expect(await findByTokenHash(db, tokenHash)).toMatchObject({
       status: STATUS.VERIFIED,
       verifiedAt: LATER
     })
+  })
+
+  test('reopens a link below the denial cap when maxAttempts is given', async () => {
+    const { tokenHash } = await verifiedLink()
+    await records.updateOne({ tokenHash }, { $set: { deniedAttempts: 2 } })
+
+    await restorePending(db, {
+      tokenHash,
+      verifiedAt: LATER,
+      now: new Date('2026-10-15T10:10:00.000Z'),
+      maxAttempts: 3
+    })
+
+    expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+      status: STATUS.PENDING,
+      verifiedAt: null,
+      supersededAt: null
+    })
+  })
+
+  test('supersedes instead of reopening a link that already reached the denial cap', async () => {
+    const { tokenHash } = await verifiedLink()
+    await records.updateOne({ tokenHash }, { $set: { deniedAttempts: 3 } })
+    const supersededAt = new Date('2026-10-15T10:10:00.000Z')
+
+    await restorePending(db, {
+      tokenHash,
+      verifiedAt: LATER,
+      now: supersededAt,
+      maxAttempts: 3
+    })
+
+    expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+      status: STATUS.SUPERSEDED,
+      verifiedAt: null,
+      supersededAt
+    })
+  })
+
+  test.each([undefined, null, 0, -1, 1.5, 'three'])(
+    'throws rather than restoring unconditionally when maxAttempts is %p',
+    async (maxAttempts) => {
+      const { tokenHash } = await verifiedLink()
+
+      expect(() =>
+        restorePending(db, {
+          tokenHash,
+          verifiedAt: LATER,
+          now: new Date('2026-10-15T10:10:00.000Z'),
+          maxAttempts
+        })
+      ).toThrow(TypeError)
+
+      expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+        status: STATUS.VERIFIED,
+        verifiedAt: LATER
+      })
+    }
+  )
+})
+
+describe('#recordDeniedAttempt', () => {
+  const pendingLink = async () => {
+    const { tokenHash } = generateLinkToken()
+    const { _id } = await insertSendingRecord(db, {
+      journeyId: 'journey-1',
+      email: 'jane@example.com',
+      tokenHash,
+      now: NOW,
+      settings
+    })
+    await activateRecord(
+      { client, db },
+      { _id, journeyId: 'journey-1', now: NOW }
+    )
+    return { _id, tokenHash }
+  }
+
+  test('increments the counter on a pending link without superseding it below the cap', async () => {
+    const { tokenHash } = await pendingLink()
+
+    await recordDeniedAttempt(db, { tokenHash, now: LATER, maxAttempts: 3 })
+
+    expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+      status: STATUS.PENDING,
+      deniedAttempts: 1,
+      supersededAt: null
+    })
+  })
+
+  test('treats a record with no deniedAttempts field as starting from zero', async () => {
+    const { tokenHash } = await pendingLink()
+    await records.updateOne({ tokenHash }, { $unset: { deniedAttempts: '' } })
+
+    await recordDeniedAttempt(db, { tokenHash, now: LATER, maxAttempts: 3 })
+
+    expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+      status: STATUS.PENDING,
+      deniedAttempts: 1,
+      supersededAt: null
+    })
+  })
+
+  test('supersedes a pending link once the counter reaches maxAttempts', async () => {
+    const { tokenHash } = await pendingLink()
+
+    await recordDeniedAttempt(db, { tokenHash, now: NOW, maxAttempts: 3 })
+    await recordDeniedAttempt(db, { tokenHash, now: NOW, maxAttempts: 3 })
+    await recordDeniedAttempt(db, { tokenHash, now: LATER, maxAttempts: 3 })
+
+    expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+      status: STATUS.SUPERSEDED,
+      deniedAttempts: 3,
+      supersededAt: LATER
+    })
+  })
+
+  test('increments the counter on a verified link without superseding it (cap applies on restore instead)', async () => {
+    const { tokenHash } = await pendingLink()
+    await markVerified(db, { tokenHash, now: NOW })
+
+    await recordDeniedAttempt(db, { tokenHash, now: LATER, maxAttempts: 1 })
+
+    expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+      status: STATUS.VERIFIED,
+      deniedAttempts: 1,
+      supersededAt: null
+    })
+  })
+
+  test('leaves an expired, superseded or unknown link untouched', async () => {
+    const expired = await pendingLink()
+    const superseded = await pendingLink()
+    await records.updateOne(
+      { tokenHash: superseded.tokenHash },
+      { $set: { status: STATUS.SUPERSEDED } }
+    )
+
+    await recordDeniedAttempt(db, {
+      tokenHash: expired.tokenHash,
+      now: LATER,
+      maxAttempts: 1
+    })
+    await recordDeniedAttempt(db, {
+      tokenHash: superseded.tokenHash,
+      now: LATER,
+      maxAttempts: 1
+    })
+    const unknownResult = await recordDeniedAttempt(db, {
+      tokenHash: 'unknown-hash',
+      now: LATER,
+      maxAttempts: 1
+    })
+
+    expect(
+      await records.findOne({ tokenHash: superseded.tokenHash })
+    ).toMatchObject({ status: STATUS.SUPERSEDED, deniedAttempts: 0 })
+    expect(unknownResult).toBeNull()
   })
 })
 
