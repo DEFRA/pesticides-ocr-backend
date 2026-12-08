@@ -381,6 +381,12 @@ export const config = convict({
       format: 'nat',
       default: 1800,
       env: 'EXTERNAL_USER_TOKEN_TTL_SECONDS'
+    },
+    maxDeniedEntitlementAttempts: {
+      doc: 'Most denied entitlement checks (wrong or non-existent registration reference) a single pending magic link may be tried against before it is hard-invalidated (superseded), forcing the applicant to request a new link. Confirmed with the team (BE-816 follow-up): 3.',
+      format: POSITIVE_INT,
+      default: 3,
+      env: 'EXTERNAL_USER_MAX_DENIED_ENTITLEMENT_ATTEMPTS'
     }
   },
   // Feature flags, one Boolean per flag declared in src/feature-flags/definitions.js (env FEATURE_FLAG_<NAME>). Default off,

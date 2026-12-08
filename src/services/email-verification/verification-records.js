@@ -12,6 +12,10 @@ export const STATUS = VERIFICATION_STATUS
 
 const records = (db) => db.collection(EMAIL_VERIFICATIONS_COLLECTION)
 
+// Field path used in aggregation-pipeline updates below (recordDeniedAttempt,
+// restorePending) — named once so Sonar doesn't flag the literal repeating.
+const DENIED_ATTEMPTS_FIELD = '$deniedAttempts'
+
 // A new link starts as `sending`, which verify ignores, so it can't be used
 // until the email has gone. If the send fails the record is deleted; if the
 // process dies first, the TTL index purges it.
@@ -29,6 +33,7 @@ export async function insertSendingRecord(
     expiresAt,
     verifiedAt: null,
     supersededAt: null,
+    deniedAttempts: 0,
     purgeAt: addSeconds(now, settings.recordRetentionSeconds)
   })
   return { _id: insertedId, expiresAt }
@@ -83,16 +88,90 @@ export function markVerified(db, { tokenHash, now }) {
 // Undoes markVerified for a link whose access grant then failed, so the
 // applicant can retry with the same link until it expires. Matches the exact
 // verifiedAt this attempt set, so it can never reopen a link some other
-// request verified.
-export function restorePending(db, { tokenHash, verifiedAt }) {
+// request verified. If the link's denial cap (see recordDeniedAttempt below)
+// was already reached by a pre-check denial before this consumption — the
+// re-check in grantAccessAndIssueToken denies, then this restores — the link
+// is superseded instead of reopened: the cap must still win even though the
+// denial that reached it happened before the restore, not after.
+//
+// maxAttempts is required: the cap is a security control, so a missing or
+// invalid value throws rather than silently reopening the link unconditioned
+// (fail closed, not fail open).
+export function restorePending(
+  db,
+  { tokenHash, verifiedAt, now, maxAttempts }
+) {
+  if (!Number.isInteger(maxAttempts) || maxAttempts <= 0) {
+    throw new TypeError(
+      'restorePending requires a positive integer maxAttempts'
+    )
+  }
+
+  const capReached = { $gte: [DENIED_ATTEMPTS_FIELD, maxAttempts] }
   return records(db).updateOne(
     { tokenHash, status: STATUS.VERIFIED, verifiedAt },
-    { $set: { status: STATUS.PENDING, verifiedAt: null } }
+    [
+      {
+        $set: {
+          status: {
+            $cond: [capReached, STATUS.SUPERSEDED, STATUS.PENDING]
+          },
+          verifiedAt: null,
+          supersededAt: { $cond: [capReached, now, '$supersededAt'] }
+        }
+      }
+    ]
   )
 }
 
 export function findByTokenHash(db, tokenHash) {
   return records(db).findOne({ tokenHash })
+}
+
+// Records one denied entitlement check against this link (BE-816 follow-up:
+// a mistyped or unentitled reference does not consume the link, so without
+// this nothing stops the same link being tried against an unlimited number
+// of references). Increments the link's denial counter regardless of its
+// current status (the pre-check denies while still `pending`; the re-check
+// in grantAccessAndIssueToken denies after the link has already been
+// consumed to `verified`, ahead of the restore that follows) and, once it
+// reaches `maxAttempts`, hard-invalidates a still-`pending` link in the same
+// update by superseding it — no reset, no temporary cooldown. A link that is
+// `verified` when the cap is reached is left as-is here: the cap is applied
+// when it is restored instead (see restorePending above), so the two denial
+// sites share one outcome regardless of ordering. A link that has moved on
+// for any other reason (expired, already superseded, unknown) is left
+// untouched.
+export function recordDeniedAttempt(db, { tokenHash, now, maxAttempts }) {
+  const pendingAndCapReached = {
+    $and: [
+      { $eq: ['$status', STATUS.PENDING] },
+      { $gte: [DENIED_ATTEMPTS_FIELD, maxAttempts] }
+    ]
+  }
+  return records(db).findOneAndUpdate(
+    { tokenHash, status: { $in: [STATUS.PENDING, STATUS.VERIFIED] } },
+    [
+      {
+        $set: {
+          deniedAttempts: {
+            $add: [{ $ifNull: [DENIED_ATTEMPTS_FIELD, 0] }, 1]
+          }
+        }
+      },
+      {
+        $set: {
+          status: {
+            $cond: [pendingAndCapReached, STATUS.SUPERSEDED, '$status']
+          },
+          supersededAt: {
+            $cond: [pendingAndCapReached, now, '$supersededAt']
+          }
+        }
+      }
+    ],
+    { returnDocument: 'after' }
+  )
 }
 
 // The journey's most recent link that was actually sent. A `sending` record is
