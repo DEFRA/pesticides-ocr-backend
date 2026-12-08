@@ -152,7 +152,13 @@ export function recordDeniedAttempt(db, { tokenHash, now, maxAttempts }) {
   return records(db).findOneAndUpdate(
     { tokenHash, status: { $in: [STATUS.PENDING, STATUS.VERIFIED] } },
     [
-      { $set: { deniedAttempts: { $add: [DENIED_ATTEMPTS_FIELD, 1] } } },
+      {
+        $set: {
+          deniedAttempts: {
+            $add: [{ $ifNull: [DENIED_ATTEMPTS_FIELD, 0] }, 1]
+          }
+        }
+      },
       {
         $set: {
           status: {

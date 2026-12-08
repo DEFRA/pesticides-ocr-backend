@@ -382,6 +382,19 @@ describe('#recordDeniedAttempt', () => {
     })
   })
 
+  test('treats a record with no deniedAttempts field as starting from zero', async () => {
+    const { tokenHash } = await pendingLink()
+    await records.updateOne({ tokenHash }, { $unset: { deniedAttempts: '' } })
+
+    await recordDeniedAttempt(db, { tokenHash, now: LATER, maxAttempts: 3 })
+
+    expect(await findByTokenHash(db, tokenHash)).toMatchObject({
+      status: STATUS.PENDING,
+      deniedAttempts: 1,
+      supersededAt: null
+    })
+  })
+
   test('supersedes a pending link once the counter reaches maxAttempts', async () => {
     const { tokenHash } = await pendingLink()
 
