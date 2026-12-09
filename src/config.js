@@ -315,12 +315,6 @@ export const config = convict({
         default: '',
         env: 'ENTRA_JWKS_URI'
       },
-      roleValues: {
-        doc: 'Entra app-role value(s) that grant case-officer access, comma-separated (e.g. "case_officer" or "case_officer,admin"); enforced as a route scope',
-        format: String,
-        default: 'case_officer',
-        env: 'ENTRA_CASE_OFFICER_ROLE_VALUES'
-      },
       requiredScope: {
         doc: 'Required OAuth scope the access token must carry in its `scp` claim (EQ-442). Use the SHORT scope name only (e.g. "access_as_user") — this is what Entra puts in `scp`. Do NOT paste the frontend\'s ENTRA_API_SCOPE App-ID-URI value (api://<client-id>/access_as_user); that never matches `scp`. Empty = not enforced (an ID token / no-scope token is accepted). Set once the frontend forwards a scoped access token.',
         format: String,

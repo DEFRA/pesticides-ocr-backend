@@ -1,7 +1,7 @@
 import Boom from '@hapi/boom'
 
 import { config } from '#/config.js'
-import { requireRole, getCaseOfficerRoles } from '#/auth/require-role.js'
+import { ACTION, recordFilter, requireAccess } from '#/auth/access-policy.js'
 import {
   exportQuerySchema,
   failWithBadRequest,
@@ -26,7 +26,7 @@ export const exportRegistrations = [
     method: 'GET',
     path: '/export',
     options: {
-      auth: requireRole(...getCaseOfficerRoles()),
+      auth: requireAccess(ACTION.EXPORT),
       cache: noStoreCache,
       validate: {
         query: exportQuerySchema,
@@ -36,7 +36,8 @@ export const exportRegistrations = [
     handler: async (request, h) => {
       const maxRows = config.get('export.maxRows')
       const result = await resolveQuery(request.registrations, request.query, {
-        limit: maxRows + 1
+        limit: maxRows + 1,
+        scope: recordFilter(request.auth.credentials, ACTION.EXPORT)
       })
 
       if (result.invalidReference) {

@@ -1,7 +1,7 @@
 import Joi from 'joi'
 import Boom from '@hapi/boom'
 
-import { requireRole, getCaseOfficerRoles } from '#/auth/require-role.js'
+import { ACTION, authorise, requireAccess } from '#/auth/access-policy.js'
 import { ACTOR_TYPE } from '#/common/constants/actors.js'
 import { MAX_REASON_LENGTH } from '#/common/constants/history.js'
 import { registrationParamsSchema } from '#/common/helpers/registration-reference.js'
@@ -18,7 +18,7 @@ export const deleteRegistration = [
     method: 'DELETE',
     path: '/registrations/{reference}',
     options: {
-      auth: requireRole(...getCaseOfficerRoles()),
+      auth: requireAccess(ACTION.DELETE),
       validate: {
         params: registrationParamsSchema,
         payload: payloadSchema,
@@ -27,6 +27,8 @@ export const deleteRegistration = [
     },
     handler: async (request, h) => {
       const { reference } = request.params
+      await authorise(request, { action: ACTION.DELETE, reference })
+
       const { version, reason } = request.payload
       const { subject } = request.auth.credentials
 

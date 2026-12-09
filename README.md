@@ -120,7 +120,7 @@ git config --global core.autocrlf false
 | `/registrations/{reference}`   | GET       | A registration, as a case officer (Entra) or its own applicant (external-access token) — a shared route (see [External-user RBAC](#external-user-rbac))                    |
 | `/registrations/{reference}`   | PATCH     | Update a registration, as a case officer (Entra) or its own applicant (external-access token) — a shared route (see [External-user RBAC](#external-user-rbac))             |
 | `/registrations/{reference}`   | DELETE    | Soft delete a registration, recording who, when and why (see [DELETE /registrations/{reference}](#delete-registrationsreference))                                          |
-| `/whoami`                      | GET       | Authenticated caller's identity (case-officer scope)                                                                                                                       |
+| `/whoami`                      | GET       | Authenticated staff caller's identity, roles and allowed actions                                                                                                           |
 | `/metrics/*`                   | GET, POST | Journey metrics (see [Journey metrics](#journey-metrics))                                                                                                                  |
 | `/email-verifications`         | POST      | Email a magic link to confirm the applicant's address (see [POST /email-verifications](#post-email-verifications))                                                         |
 | `/email-verifications/verify`  | POST      | Use up a magic link, confirming the address, and optionally authorise access to one registration (see [POST /email-verifications/verify](#post-email-verificationsverify)) |
@@ -227,7 +227,7 @@ On a `403` the frontend sends the applicant back to verify the address. Nothing 
 
 ### GET /search
 
-Case-officer bearer auth required (see [API authorisation](#api-authorisation-eq-413)): no token is a `401`, a token without the case-officer role a `403`. Searches the register on one or more partial criteria, a page at a time. Deleted registrations are never returned.
+Needs the `registration:search` action (see [Access policy](#access-policy-eq-815)): no token is a `401`, a token whose roles don't allow it a `403`. Results are limited to the records the caller's roles may see. Searches the register on one or more partial criteria, a page at a time. Deleted registrations are never returned.
 
 | Query              | Searches                      |
 | ------------------ | ----------------------------- |
@@ -272,11 +272,11 @@ Rows are registrations as stored, limited to the fields the register shows (refe
 
 ### GET /export
 
-Same auth as `/search`, returned as a CSV download (`ocr-registrations.csv`). Takes exactly one of `?reference=` (one exact reference, using the configured `REFERENCE_PREFIX`) or `?q=` (a literal free-text match on the same fields as `/search`; blank exports the whole register). A reference exports one record, or just the header row if it doesn't exist. A term exports every match, up to `EXPORT_MAX_ROWS` (default 10000, at least 1); a larger match is a `400` asking for a narrower search, rather than a truncated file. Deleted registrations are never exported.
+Needs the `registration:export` action, with rows limited the same way as `/search`. Returned as a CSV download (`ocr-registrations.csv`). Takes exactly one of `?reference=` (one exact reference, using the configured `REFERENCE_PREFIX`) or `?q=` (a literal free-text match on the same fields as `/search`; blank exports the whole register). A reference exports one record, or just the header row if it doesn't exist. A term exports every match, up to `EXPORT_MAX_ROWS` (default 10000, at least 1); a larger match is a `400` asking for a narrower search, rather than a truncated file. Deleted registrations are never exported.
 
 ### GET /registrations/{reference} (shared: case officer or applicant)
 
-A shared route (see [External-user RBAC](#external-user-rbac)): accepts **either** a case officer's Entra bearer token (any of the configured case-officer roles) **or** an applicant's `Authorization: Bearer <externalAccessToken>`, where the token's registration must match `{reference}` **and** a currently active grant must exist for it. Returns the registration exactly as stored, including its current `version` — read this response's `version` immediately before a `PATCH`, since it may have changed since any earlier read.
+A shared route (see [External-user RBAC](#external-user-rbac)): accepts **either** a staff Entra bearer token whose roles allow `registration:read` **or** an applicant's `Authorization: Bearer <externalAccessToken>`, where the token's registration must match `{reference}` **and** a currently active grant must exist for it. Returns the registration exactly as stored, including its current `version` — read this response's `version` immediately before a `PATCH`, since it may have changed since any earlier read.
 
 ```json
 {
@@ -291,15 +291,15 @@ A shared route (see [External-user RBAC](#external-user-rbac)): accepts **either
 }
 ```
 
-| Response | When                                                                                                                                                                                                                          |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `200`    | The registration                                                                                                                                                                                                              |
-| `401`    | The bearer token is missing, invalid or expired (on whichever strategy actually matched it)                                                                                                                                   |
-| `403`    | External caller: the token does not name this reference, or its grant is missing, expired or revoked. Internal caller: denied by `requireInternalPermission` (currently a no-op — any case officer may read any registration) |
+| Response | When                                                                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`    | The registration                                                                                                                                          |
+| `401`    | The bearer token is missing, invalid or expired (on whichever strategy actually matched it)                                                               |
+| `403`    | The caller's roles don't allow reading this record. For an applicant: the token does not name this reference, or its grant is missing, expired or revoked |
 
 ### PATCH /registrations/{reference} (shared: case officer or applicant)
 
-Same auth as the `GET` above. The body must include the **`version` from the caller's own most recent `GET`** of this registration (optimistic concurrency, same rule as `DELETE` below), plus the changed fields. Unlike the old `unknown(true)` behaviour, the payload is validated against an explicit field schema: unknown or dotted keys (e.g. `"primaryContact.contactEmail"`) are rejected with `400` rather than silently accepted. The editable fields are `businessActivities`, `businessName`, `address`, `primaryContact` and `usingPPPs`, which is replaced as a whole.
+Same auth as the `GET` above, but for the `registration:update` action. The body must include the **`version` from the caller's own most recent `GET`** of this registration (optimistic concurrency, same rule as `DELETE` below), plus the changed fields. Unlike the old `unknown(true)` behaviour, the payload is validated against an explicit field schema: unknown or dotted keys (e.g. `"primaryContact.contactEmail"`) are rejected with `400` rather than silently accepted. The editable fields are `businessActivities`, `businessName`, `address`, `primaryContact` and `usingPPPs`, which is replaced as a whole.
 
 ```json
 {
@@ -317,20 +317,20 @@ Same auth as the `GET` above. The body must include the **`version` from the cal
 
 **Response (200):** the updated registration, with its new `version`.
 
-| Response | When                                                                                                                                                         |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `200`    | Updated: the registration as stored, with the incremented `version`                                                                                          |
-| `400`    | `version` is missing or not an integer, `reason` is too long, no field to change is given, the body has an unknown/dotted field, or is otherwise invalid     |
-| `401`    | The bearer token is missing, invalid or expired (on whichever strategy actually matched it)                                                                  |
-| `403`    | External caller: the token does not name this reference, or its grant is missing, expired or revoked. Internal caller: denied by `requireInternalPermission` |
-| `404`    | There's no such registration (authorisation was already confirmed, so this means data inconsistency, not an authorisation failure)                           |
-| `409`    | The registration has changed since `version` was loaded — reload and retry (`VersionConflictError`)                                                          |
+| Response | When                                                                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`    | Updated: the registration as stored, with the incremented `version`                                                                                        |
+| `400`    | `version` is missing or not an integer, `reason` is too long, no field to change is given, the body has an unknown/dotted field, or is otherwise invalid   |
+| `401`    | The bearer token is missing, invalid or expired (on whichever strategy actually matched it)                                                                |
+| `403`    | The caller's roles don't allow updating this record. For an applicant: the token does not name this reference, or its grant is missing, expired or revoked |
+| `404`    | There's no such registration (authorisation was already confirmed, so this means data inconsistency, not an authorisation failure)                         |
+| `409`    | The registration has changed since `version` was loaded — reload and retry (`VersionConflictError`)                                                        |
 
 Changing `primaryContact.contactEmail` to a **different** address in this call **revokes every existing grant on the registration** (for every identity that ever held one), in the **same transaction** as the update itself — see [External-user RBAC](#external-user-rbac). The new email must go through `POST /email-verifications` → `POST /email-verifications/verify` (with this `reference`) again before anyone, including the same applicant, can access the registration. Editing other contact details (name, telephone), or re-sending the same email, does **not** revoke access: the new and stored emails are compared normalised (trimmed, lower-cased).
 
 ### DELETE /registrations/{reference}
 
-Same auth as `/search`. Soft deletes the registration: it stays in the database, marked as deleted, and stops appearing in search and export (the registration metrics still count it as completed). Its history gets a `delete` entry recording the case officer (their Entra subject) and the reason, if one is given (see [Registration history](#registration-history)).
+Needs the `registration:delete` action. Soft deletes the registration: it stays in the database, marked as deleted, and stops appearing in search and export (the registration metrics still count it as completed). Its history gets a `delete` entry recording the case officer (their Entra subject) and the reason, if one is given (see [Registration history](#registration-history)).
 
 ```json
 { "version": 3, "reason": "Duplicate registration" }
@@ -347,10 +347,8 @@ Same auth as `/search`. Soft deletes the registration: it stays in the database,
 
 ### GET /registrations/{reference}/history (EQ-543)
 
-Uses the same Entra authentication and configured case-officer roles as `/search`.
-History remains accessible for soft-deleted registrations. This endpoint is for
-internal case officers, not public applicants; it adds no new role or permissions
-model. Responses (including errors) use `Cache-Control: no-store`.
+Needs the `registration:history` action. History remains accessible for
+soft-deleted registrations. Responses (including errors) use `Cache-Control: no-store`.
 
 Returns snapshot history in descending version order through the repository.
 Optional query parameters:
@@ -407,7 +405,7 @@ including when a registration exists without history or the cursor is exhausted.
 | `200`    | A non-empty history page matching the reference and optional cursor                 |
 | `400`    | Invalid reference, pagination value, or unknown query parameter                     |
 | `401`    | Missing or invalid authentication                                                   |
-| `403`    | Authenticated user lacks the configured case-officer role                           |
+| `403`    | The caller's roles don't allow `registration:history`                               |
 | `404`    | No history matches the reference and optional cursor, including an exhausted cursor |
 | `500`    | Retrieval failed; the error is logged and details are not exposed                   |
 
@@ -586,7 +584,7 @@ The frontend records journey and feedback events, each at most once per session:
 
 These are public, as applicants aren't signed in. When `JOURNEY_TOKEN_SECRET` is set (the same value on the frontend), each must carry the frontend's signed per-session token in an `x-journey-token` header: a missing or forged token is a `401`, and a repeated one is stored once. Only a timestamp is stored, plus the token's session nonce when the token is required. All return `204`.
 
-The read endpoints need case-officer bearer auth and accept optional inclusive `?from=` and `?to=` ISO dates:
+The read endpoints need the `metrics:read` action and accept optional inclusive `?from=` and `?to=` ISO dates:
 
 | Endpoint                            | Returns                                                                         |
 | ----------------------------------- | ------------------------------------------------------------------------------- |
@@ -651,7 +649,7 @@ The read endpoints need case-officer bearer auth and accept optional inclusive `
 }
 ```
 
-The dashboard API also includes `feedbackStarted` and `feedbackReturned` in the overall totals and every `byYear` / `byMonth` entry (EQ-706), using the same case-officer auth and inclusive `from` / `to` filters. Months with only feedback are included. Feedback does not change `finished`, drop-outs or journey rates.
+The dashboard API also includes `feedbackStarted` and `feedbackReturned` in the overall totals and every `byYear` / `byMonth` entry (EQ-706), using the same `metrics:read` auth and inclusive `from` / `to` filters. Months with only feedback are included. Feedback does not change `finished`, drop-outs or journey rates.
 
 A journey is finished when it reaches either end point: a saved registration (`registrations`) or the "You do not need to use this service" page (`notEligible`). Drop-outs are starts minus finished, floored at zero. The completion rate is finished ÷ starts, the GDS completion rate; the registration rate is registrations ÷ starts. Rates are capped at 1, and are `null` with no starts. A journey can start in one month and finish in the next, and start events are best-effort, so monthly figures are approximate; periods before start tracking began have no starts to compare against.
 
@@ -703,26 +701,45 @@ Delivery is disabled unless **both** `GA_MEASUREMENT_ID` and `GA_API_SECRET` are
 Protected routes require an `Authorization: Bearer <jwt>` header carrying a Microsoft Entra token. The reusable pieces live in [`src/auth/`](./src/auth):
 
 - an `entra-bearer` Hapi auth **strategy** — in `live` mode it verifies the JWT signature against the Entra tenant JWKS and checks issuer, audience and expiry; in `mock` mode it decodes the token without verification (local/CI only, refused in production);
-- a `requireRole(...roles)` helper returning the route `auth` options that authorise the caller by Entra app-role (via Hapi scope).
+- the access policy in [`src/auth/access-policy.js`](./src/auth/access-policy.js), which decides what each role may do (see [Access policy](#access-policy-eq-815)).
 
-Protect a route by opting in:
+Protect a route by naming the action it performs, never a role:
 
 ```js
-import { requireRole } from '#/auth/require-role.js'
+import { ACTION, requireAccess } from '#/auth/access-policy.js'
 
 export const example = {
   method: 'GET',
   path: '/example',
-  options: { auth: requireRole('case_officer') },
+  options: { auth: requireAccess(ACTION.SEARCH) },
   handler: (request, h) => h.response(request.auth.credentials)
 }
 ```
 
-The role value(s) are configurable — `GET /whoami` reads `auth.entra.roleValues` (comma-separated) rather than hard-coding the string.
-
-Routes without `options.auth` (e.g. `/health`) stay open. A request with no/invalid token gets `401`; a valid token lacking the required role gets `403`. Configure live mode via `AUTH_MODE=live` + the `ENTRA_*` variables (see `.env.example`). `GET /whoami` is a worked example.
+Routes without `options.auth` (e.g. `/health`) stay open. A request with no/invalid token gets `401`; a valid token whose roles don't allow the action gets `403`. Configure live mode via `AUTH_MODE=live` + the `ENTRA_*` variables (see `.env.example`). `GET /whoami` is a worked example.
 
 > The exact token contract (whether the frontend forwards the Entra access token or ID token, i.e. the expected `audience`/`issuer`) is confirmed at Entra onboarding and is fully config-driven — no code change needed.
+
+### Access policy (EQ-815)
+
+`POLICY` in [`src/auth/access-policy.js`](./src/auth/access-policy.js) is the single place access is decided, and denies anything it doesn't list. Each role names the sign-in it comes from, the actions it may perform and which records it may see:
+
+| Role            | Sign-in                            | Actions                                    | Records                |
+| --------------- | ---------------------------------- | ------------------------------------------ | ---------------------- |
+| `case_officer`  | Entra (`entra-bearer`)             | all                                        | all                    |
+| `external_user` | Email verified (`external-bearer`) | `registration:read`, `registration:update` | their own registration |
+
+Role names are fixed in the policy and must match the Entra app-role values exactly; the backend no longer reads `ENTRA_CASE_OFFICER_ROLE_VALUES`. A user's access is the union of their roles, and a role only counts when it arrives on its own sign-in (an Entra token carrying `external_user` gets nothing from it).
+
+Every request passes three checks, each failing closed:
+
+1. **Authenticate**: `requireAccess(action)` works out the strategies and the allowed roles from the policy, so Hapi returns `401` without a valid token and `403` without an allowed role.
+2. **Single record**: handlers for one registration (`GET`, `PATCH`, `DELETE` and history) call `authorise(request, { action, reference })`, which passes if any of the caller's roles allows that record. For an applicant this checks the token's reference and the stored grant (active, not expired, not revoked). Any failure is a generic `403`.
+3. **Lists**: `/search` and `/export` add `recordFilter(credentials, action)` to the database query, so records outside the caller's scope never leave the database. A role whose records can't be listed (such as `external_user`) gets a `403`.
+
+The policy is checked when the service starts, and it refuses to start if an applicant role holds a staff-only action, or a role limited to some records holds `registration:history` or `metrics:read` (both span records, so they can't be limited). `GET /whoami` returns the caller's allowed `actions`, so the frontend can show only what the user can do.
+
+To add a role, add its name to `src/common/constants/roles.js` and an entry to `POLICY`, then create the matching app role in Entra. Routes don't change.
 
 ### External-user RBAC
 
@@ -756,25 +773,19 @@ Omitting `reference` keeps today's behaviour unchanged: no entitlement check, no
 
 #### `GET`/`PATCH /registrations/{reference}` are shared routes
 
-Unlike every other route, these two accept **either** population — a case officer (Entra) or a verified external applicant — because an admin editing UI needs the same endpoints case officers already have no other way to reach. The route declares both strategies and every role that may call it:
+Unlike every other route, these two accept **either** population — a case officer (Entra) or a verified external applicant — because an admin editing UI needs the same endpoints case officers already have. Both roles are allowed `registration:read` and `registration:update` in the policy, so `requireAccess` accepts either strategy:
 
 ```js
-import { requireSharedAccess } from '#/auth/require-own-registration.js'
-import { authorise } from '#/auth/authorise.js'
+import { ACTION, authorise, requireAccess } from '#/auth/access-policy.js'
 
-options: { auth: requireSharedAccess() }, // either entra-bearer + a case-officer role, or external-bearer + external_user
+options: { auth: requireAccess(ACTION.READ) },
 handler: async (request, h) => {
-  await authorise(request, { action: 'registration:read', reference: request.params.reference })
+  await authorise(request, { action: ACTION.READ, reference: request.params.reference })
   // ...
 }
 ```
 
-`requireSharedAccess()` is only the **role**-level check (does the caller hold a recognised role on a strategy this route accepts at all). `authorise()` then applies the **record**-level rule for whichever population actually authenticated, read off `request.auth.credentials.identityType` (`'internal'` or `'external'`, set identically by both bearer schemes):
-
-- **External** (`identityType: 'external'`) → `requireOwnRegistration`: checks both the token's own `reference` claim **and** the persisted grant (active, not expired, not revoked), so a stale/revoked/expired grant can't be used for the rest of the token's lifetime. Any mismatch returns a generic `403` with no information about whether the requested reference exists.
-- **Internal** (`identityType: 'internal'`) → `requireInternalPermission`: today a no-op once the role check has passed (any case officer may act on any registration) — a placeholder seam for future per-officer/jurisdiction scoping, not yet built.
-
-Role alone is still never enough for either population — `authorise()` must be called from the handler on every request. Other internal routes (`/search`, `/export`, `/whoami`) are unaffected: they still require only the `entra-bearer` strategy, which an external-user token can never satisfy, and vice versa.
+Role alone is never enough: `authorise()` must be called from the handler on every request, and applies the record scope of each of the caller's roles (see [Access policy](#access-policy-eq-815)). Staff-only routes (`/search`, `/export`, `DELETE`, history, metrics, `/whoami`) accept only the `entra-bearer` strategy, which an external-user token can never satisfy, and vice versa.
 
 `PATCH`'s payload is validated against an explicit field schema (`unknown(false)`) rather than accepting arbitrary keys — a dotted key such as `"primaryContact.contactEmail"` is rejected outright, so the contact-email-change check can safely read the parsed, nested value rather than guessing at a flattened key. The changes are then merged into the stored registration and the **result** is validated against the same full schema `POST /register` uses, so cross-field rules still hold (for example, removing `seller-amateur` from `businessActivities` without a `mainCustomer`, or adding `use` to `addressActivities` without a `quantity`, returns `400`). A version conflict on either shared route returns `409`; a bad request (including an unknown/dotted PATCH field) returns `400`.
 

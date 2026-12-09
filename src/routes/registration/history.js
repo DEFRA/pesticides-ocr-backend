@@ -1,7 +1,7 @@
 import Joi from 'joi'
 import Boom from '@hapi/boom'
 
-import { requireRole, getCaseOfficerRoles } from '#/auth/require-role.js'
+import { ACTION, authorise, requireAccess } from '#/auth/access-policy.js'
 import {
   FIRST_VERSION,
   MAX_HISTORY_PAGE_SIZE
@@ -46,7 +46,7 @@ export const registrationHistory = [
     method: 'GET',
     path: '/registrations/{reference}/history',
     options: {
-      auth: requireRole(...getCaseOfficerRoles()),
+      auth: requireAccess(ACTION.HISTORY),
       cache: noStoreCache,
       validate: {
         params: registrationParamsSchema,
@@ -55,6 +55,11 @@ export const registrationHistory = [
       }
     },
     handler: async (request, h) => {
+      await authorise(request, {
+        action: ACTION.HISTORY,
+        reference: request.params.reference
+      })
+
       let result
       try {
         result = await getRegistrationHistory(

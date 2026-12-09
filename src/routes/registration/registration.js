@@ -11,8 +11,7 @@ import { withErrorCode } from '#/common/helpers/error-code.js'
 import { HTTP_CREATED } from '#/common/constants/http-status.js'
 import { ACTOR_TYPE } from '#/common/constants/actors.js'
 import { IDENTITY_TYPE } from '#/auth/strategy-name.js'
-import { authorise } from '#/auth/authorise.js'
-import { requireSharedAccess } from '#/auth/require-own-registration.js'
+import { ACTION, authorise, requireAccess } from '#/auth/access-policy.js'
 import { registrationParamsSchema } from '#/common/helpers/registration-reference.js'
 import { failWithBadRequest } from '#/common/helpers/search-query.js'
 import { createRegistrationAccessRepository } from '#/repositories/registration-access.js'
@@ -135,18 +134,11 @@ export const register = [
       }
     }
   },
-  // Shared route: both verified external applicants (external-bearer) and
-  // case officers/admins (entra-bearer) can reach GET/PATCH
-  // /registrations/{reference} — requireSharedAccess accepts either
-  // strategy, and authorise() then applies the record-level rule for
-  // whichever population actually authenticated (AC2-AC5 for external
-  // users; case-officer roles are dataset-scoped already, see
-  // requireInternalPermission). Role alone is never enough on its own.
   {
     method: 'GET',
     path: '/registrations/{reference}',
     options: {
-      auth: requireSharedAccess(),
+      auth: requireAccess(ACTION.READ),
       validate: {
         params: registrationParamsSchema,
         failAction: failWithBadRequest
@@ -154,7 +146,7 @@ export const register = [
     },
     handler: async (request, h) => {
       const { reference } = request.params
-      await authorise(request, { action: 'registration:read', reference })
+      await authorise(request, { action: ACTION.READ, reference })
 
       const registration =
         await request.registrations.findByReference(reference)
@@ -172,7 +164,7 @@ export const register = [
     method: 'PATCH',
     path: '/registrations/{reference}',
     options: {
-      auth: requireSharedAccess(),
+      auth: requireAccess(ACTION.UPDATE),
       validate: {
         params: registrationParamsSchema,
         payload: patchRegistrationSchema,
@@ -181,7 +173,7 @@ export const register = [
     },
     handler: async (request, h) => {
       const { reference } = request.params
-      await authorise(request, { action: 'registration:update', reference })
+      await authorise(request, { action: ACTION.UPDATE, reference })
 
       const { identityType, subject } = request.auth.credentials
       const { version, reason, ...changes } = request.payload

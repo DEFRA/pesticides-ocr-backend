@@ -2,7 +2,7 @@ import Joi from 'joi'
 import Boom from '@hapi/boom'
 
 import { config } from '#/config.js'
-import { requireRole, getCaseOfficerRoles } from '#/auth/require-role.js'
+import { ACTION, requireAccess } from '#/auth/access-policy.js'
 import { verifiedNonce } from '#/services/metrics/helpers/journey-token.js'
 import { HTTP_NO_CONTENT } from '#/common/constants/http-status.js'
 import { JOURNEY_TOKEN_HEADER } from '#/common/constants/journey-token.js'
@@ -13,7 +13,7 @@ import { JOURNEY_TOKEN_HEADER } from '#/common/constants/journey-token.js'
 // search and export routes; the journey beacons are deliberately public (see
 // below).
 
-const auth = requireRole(...getCaseOfficerRoles())
+const auth = requireAccess(ACTION.METRICS)
 
 // Beacons ignore the request body; cap it small so an unauthenticated caller
 // can't stream a large payload at us.
