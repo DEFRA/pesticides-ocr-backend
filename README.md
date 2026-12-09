@@ -125,6 +125,7 @@ git config --global core.autocrlf false
 | `/email-verifications`         | POST      | Email a magic link to confirm the applicant's address (see [POST /email-verifications](#post-email-verifications))                                                         |
 | `/email-verifications/verify`  | POST      | Use up a magic link, confirming the address, and optionally authorise access to one registration (see [POST /email-verifications/verify](#post-email-verificationsverify)) |
 | `/email-verifications/current` | GET       | The journey's latest link: none, pending, expired or verified (see [GET /email-verifications/current](#get-email-verificationscurrent))                                    |
+| `/feature-flags`               | GET       | The resolved feature flags, for the frontend to gate its pages (see [Feature flags](#feature-flags))                                                                       |
 
 ### POST /register
 
@@ -584,7 +585,7 @@ The frontend records journey and feedback events, each at most once per session:
 | `POST /metrics/feedback-starts`      | opening the feedback survey via the frontend `/feedback` route |
 | `POST /metrics/feedback-returns`     | visiting the survey's return page, `/feedback/thank-you`       |
 
-These are public, as applicants aren't signed in. When `JOURNEY_TOKEN_SECRET` is set (the same value on the frontend), each must carry the frontend's signed per-session token in an `x-journey-token` header: a missing or forged token is a `401`, and a repeated one is stored once. Only a timestamp is stored, plus the token's session nonce when the token is required. All return `204`.
+These are public, as applicants aren't signed in. The journey beacons are gated by the `journeyMetricsEvents` feature flag and the feedback beacons by `feedback`; a disabled beacon returns `404`. When `JOURNEY_TOKEN_SECRET` is set (the same value on the frontend), each must carry the frontend's signed per-session token in an `x-journey-token` header: a missing or forged token is a `401`, and a repeated one is stored once. Only a timestamp is stored, plus the token's session nonce when the token is required. All return `204`.
 
 The read endpoints need case-officer bearer auth and accept optional inclusive `?from=` and `?to=` ISO dates:
 
@@ -697,6 +698,75 @@ Delivery is disabled unless **both** `GA_MEASUREMENT_ID` and `GA_API_SECRET` are
 - Report the separate server **event counts** only. User/session counts and funnels are not meaningful for the fixed client ID; do not add server counts to the corresponding browser event counts.
 - Compare processed server event counts with increases in backend metrics for controlled test journeys, using the same reporting period and timezone. Failed deliveries can leave GA below database totals; there is no guaranteed delivery or automatic reconciliation.
 - There is no historical backfill. The backend currently buckets and filters dates in UTC; monthly comparison with a `Europe/London` GA property depends on the separate timezone-alignment change.
+
+## Feature flags
+
+Feature flags let unfinished or staged features ship turned off and be switched on per tier, without a code change. The backend is the single source of truth for both services. It gates its own routes, and it publishes the resolved values so the frontend can gate its pages and links.
+
+| Piece                                                                    | Role                                                                                                                                                                                                                       |
+| :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`src/feature-flags/definitions.js`](./src/feature-flags/definitions.js) | The registry. Every flag is declared here, and only here: its name, description and default.                                                                                                                               |
+| `featureFlags` in [`src/config.js`](./src/config.js)                     | Generated from the registry. Each flag is a Boolean read from `FEATURE_FLAG_<NAME>` (e.g. `registerSearch` reads `FEATURE_FLAG_REGISTER_SEARCH`), which must be exactly `true` or `false`; any other value stops start-up. |
+| [`src/plugins/feature-flags.js`](./src/plugins/feature-flags.js)         | Decorates `server.featureFlags` and `request.featureFlags`, and returns `404` for routes gated by a disabled flag.                                                                                                         |
+| `GET /feature-flags`                                                     | Open endpoint returning `{ "featureFlags": { "registerSearch": false, ... } }` for the frontend.                                                                                                                           |
+
+Every feature of the service sits behind a flag, and every flag defaults to off (on `dev` and locally, all are on; see below):
+
+| Flag                   | Backend routes                                                                                                | Frontend pages                                                 |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------- |
+| `adminDashboard`       | none                                                                                                          | `/dashboard`                                                   |
+| `emailVerification`    | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                             |
+| `feedback`             | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them          |
+| `journeyMetricsEvents` | `POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`                                          | none; `/start` and `/not-eligible` skip their beacons when off |
+| `registerExport`       | `GET /export`                                                                                                 | `/search/export`, and its link                                 |
+| `registerSearch`       | `GET /search`, `GET /registrations/{reference}` (also served by `registrationUpdate`)                         | `/search`, and its dashboard link                              |
+| `registrationDelete`   | `DELETE /registrations/{reference}`                                                                           | none yet                                                       |
+| `registrationHistory`  | `GET /registrations/{reference}/history`                                                                      | none yet                                                       |
+| `registrationJourney`  | `POST /register`                                                                                              | `/start` to `/check-answers`, `/confirmation`, `/not-eligible` |
+| `registrationUpdate`   | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                  |
+| `serviceMetrics`       | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                   |
+
+**Dependent flags.** The applicant update journey needs both `registrationUpdate` and `emailVerification`: applicants get access to their registration only by verifying their email (`POST /email-verifications/verify`). With `registrationUpdate` on and `emailVerification` off, only case officers can update registrations, and the backend logs a warning at start-up. Turn the two on together.
+
+Always on: `/health`, `/whoami` and `/feature-flags`.
+
+Gate routes with `withFeatureFlag`, which sets the route's `options.plugins.featureFlag`. Whole route modules are gated where they're registered, in [`src/plugins/router.js`](./src/plugins/router.js); a module mixing features gates each route (see `src/routes/registration/registration.js`):
+
+```js
+import { FEATURE_FLAGS } from '#/feature-flags/definitions.js'
+import { withFeatureFlag } from '#/feature-flags/with-feature-flag.js'
+
+server.route(withFeatureFlag(FEATURE_FLAGS.REGISTER_SEARCH, search))
+```
+
+To serve a route when any of several flags is on, pass a list: `withFeatureFlag([FEATURE_FLAGS.REGISTER_SEARCH, FEATURE_FLAGS.REGISTRATION_UPDATE], route)` (as `GET /registrations/{reference}` does, being shared by search and update).
+
+A gated route whose flags are all off returns `404`, so the feature looks absent. The check runs before authentication, so a disabled protected route never answers `401` or `403`. Inside handlers and services, branch with `request.featureFlags.isEnabled(FEATURE_FLAGS.REGISTER_SEARCH)`.
+
+An undeclared flag fails loudly. `isEnabled('typo')` throws, and a route that references an unknown flag stops the server from starting.
+
+To add a flag:
+
+1. Declare it in `src/feature-flags/definitions.js` (off by default), saying which routes and pages it gates.
+2. Gate the backend code with it, and add tests for both states.
+3. Turn it on per tier by setting `FEATURE_FLAG_<NAME>=true` in `cdp-app-config`.
+
+**All features on in `dev` and locally.** On the environments in `ALL_FEATURES_ON_ENVIRONMENTS` in `definitions.js`, every flag defaults to on, so features are available without any config:
+
+- the CDP `dev` tier (`ENVIRONMENT=dev`);
+- local development, such as `npm run dev` and the tests, where `ENVIRONMENT` is unset and defaults to `local`. CDP always sets `ENVIRONMENT`, so no deployed tier is `local`.
+
+To turn a flag off there, set `FEATURE_FLAG_<NAME>=false` explicitly. Every other tier uses each flag's declared default (off), so turn features on per tier in `cdp-app-config`. The off state is tested in `src/plugins/router.feature-flags.test.js`.
+
+Flags must hold on/off switches only, never secrets or per-user data, because `GET /feature-flags` is unauthenticated.
+
+**Frontend coordination.** [pesticides-ocr-frontend](https://github.com/DEFRA/pesticides-ocr-frontend#feature-flags) reads `GET /feature-flags` through `OCR_BACKEND_URL`. It caches the values for `FEATURE_FLAGS_CACHE_TTL_SECONDS` (default 60) and uses them to 404 pages and hide links. The frontend has no flag env vars of its own, so flags are set per tier on the backend only.
+
+- The frontend declares the flag names it uses in `src/server/common/constants/feature-flags.js`, and they must match the names here exactly.
+- A frontend flag that the backend doesn't return is treated as off, and the frontend logs a warning. When renaming or removing a flag, change both services together, and roll out the backend flag before the frontend code that uses it.
+- If the backend is unreachable, the frontend keeps its last known values. Before the first successful load, every flag is off.
+- On the environments in the frontend's `ALL_FEATURES_ON_ENVIRONMENTS` (`dev` and local), a flag the backend hasn't returned (not loaded yet, unreachable, or not declared here) is treated as on instead. A value the backend does return is still used as-is.
+- The backend still gates its own API routes, so a stale or bypassed frontend can't reach a disabled feature.
 
 ## API authorisation (EQ-413)
 

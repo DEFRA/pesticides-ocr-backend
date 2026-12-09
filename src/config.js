@@ -5,12 +5,19 @@ import convictFormatWithValidator from 'convict-format-with-validator'
 import { convictValidateMongoUri } from '#/common/helpers/convict/validate-mongo-uri.js'
 import { convictValidateReferencePrefix } from '#/common/helpers/convict/validate-reference-prefix.js'
 import { convictValidatePositiveInt } from '#/common/helpers/convict/validate-positive-int.js'
+import { convictValidateStrictBoolean } from '#/common/helpers/convict/validate-strict-boolean.js'
 import { validateEmailVerificationConfig } from '#/common/helpers/convict/validate-email-verification.js'
 import { JOURNEY_TOKEN_HEADER } from '#/common/constants/journey-token.js'
+import {
+  ALL_FEATURES_ON_ENVIRONMENTS,
+  FEATURE_FLAG_DEFINITIONS
+} from '#/feature-flags/definitions.js'
+import { buildFeatureFlagsConfigSchema } from '#/feature-flags/config-schema.js'
 
 convict.addFormat(convictValidateMongoUri)
 convict.addFormat(convictValidateReferencePrefix)
 convict.addFormat(convictValidatePositiveInt)
+convict.addFormat(convictValidateStrictBoolean)
 convict.addFormats(convictFormatWithValidator)
 
 const isProduction = process.env.NODE_ENV === 'production'
@@ -21,6 +28,9 @@ const isDevelopment = process.env.NODE_ENV === 'development'
 // `cdpEnvironment` setting below reads), not NODE_ENV, so a deployed tier can
 // never silently fall back to the unverified mock auth path.
 const isLocalTier = (process.env.ENVIRONMENT ?? 'local') === 'local'
+const allFeaturesOn = ALL_FEATURES_ON_ENVIRONMENTS.includes(
+  process.env.ENVIRONMENT ?? 'local'
+)
 
 const notifyKeyMode = process.env.NOTIFY_KEY_MODE ?? 'test'
 const localNotifyApiKey =
@@ -378,7 +388,12 @@ export const config = convict({
       default: 3,
       env: 'EXTERNAL_USER_MAX_DENIED_ENTITLEMENT_ATTEMPTS'
     }
-  }
+  },
+  // Feature flags, one Boolean per flag declared in src/feature-flags/definitions.js (env FEATURE_FLAG_<NAME>). Default off,
+  // except on ALL_FEATURES_ON_ENVIRONMENTS (dev), where every flag defaults on.
+  featureFlags: buildFeatureFlagsConfigSchema(FEATURE_FLAG_DEFINITIONS, {
+    allOn: allFeaturesOn
+  })
 })
 
 config.validate({ allowed: 'strict' })
