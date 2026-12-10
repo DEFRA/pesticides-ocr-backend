@@ -1,0 +1,16 @@
+{
+  "description": "Main business address outside the UK, sells PPPs only",
+  "submission": {
+    "primaryContact": {
+      "contactName": "Jo Bloggs",
+      "contactJobTitle": "Farm manager",
+      "contactTelephone": "01234 567890",
+      "contactEmail": "jo@example.com"
+    },
+    "businessName": "Pesticides Ltd",
+    "address": {
+      "internationalAddress": "12 Rue de la Paix\nParis 75002\nFrance"
+    },
+    "businessActivities": ["selling"]
+  }
+}

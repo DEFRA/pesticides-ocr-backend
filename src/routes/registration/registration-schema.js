@@ -204,6 +204,27 @@ const amenityOnly = includes(PROFESSIONAL_SECTOR.AMENITY).custom(
       : sectors
 )
 
+// The journey asks for assurance schemes only after the agricultural or
+// horticultural sub-sectors. Amenity-only organisations are never asked. For
+// other sectors they're optional: not asked now, but registrations saved
+// before may have them, and a PATCH re-checks the whole record.
+const memberSchemesSchema = codesWithOther(MEMBER_SCHEMES).when(
+  'professionalSectors',
+  {
+    switch: [
+      {
+        is: includes(
+          PROFESSIONAL_SECTOR.AGRICULTURE,
+          PROFESSIONAL_SECTOR.HORTICULTURE
+        ),
+        then: Joi.required()
+      },
+      { is: amenityOnly, then: Joi.forbidden() }
+    ],
+    otherwise: Joi.optional()
+  }
+)
+
 const SELECT_STORING_MESSAGE = 'Select where the products are stored'
 
 const noneOnItsOwn = (storing, helpers) =>
@@ -246,11 +267,7 @@ const usingPPPsSchema = Joi.object({
     includes(PROFESSIONAL_SECTOR.HORTICULTURE),
     codesWithOther(HORTI_SUBSECTORS).min(1)
   ),
-  memberSchemes: codesWithOther(MEMBER_SCHEMES).when('professionalSectors', {
-    is: amenityOnly,
-    then: Joi.forbidden(),
-    otherwise: Joi.required()
-  }),
+  memberSchemes: memberSchemesSchema,
   storing: Joi.array()
     .items(Joi.string().valid(...STORING_VALUES))
     .min(1)

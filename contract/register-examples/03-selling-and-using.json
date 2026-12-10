@@ -1,0 +1,35 @@
+{
+  "description": "Sells and uses PPPs: horticulture, stores PPPs only with a third party",
+  "submission": {
+    "primaryContact": {
+      "contactName": "Jo Bloggs",
+      "contactJobTitle": "Farm manager",
+      "contactTelephone": "01234 567890",
+      "contactEmail": "jo@example.com"
+    },
+    "businessName": "Pesticides Ltd",
+    "address": {
+      "addressLine1": "Lower Meadow Barn",
+      "addressLine2": "",
+      "addressTown": "Leeds",
+      "addressPostcode": "LS1 1AA",
+      "addressRegion": "england"
+    },
+    "businessActivities": ["using", "selling"],
+    "usingPPPs": {
+      "whoApplies": "self",
+      "professionalSectors": ["horticulture"],
+      "hortiSubsectors": ["orchards"],
+      "memberSchemes": ["leaf"],
+      "storing": ["third-party"],
+      "storageContact": {
+        "contactName": "Alex Keeper",
+        "contactJobTitle": "Warehouse manager",
+        "contactTelephone": "07700 900111",
+        "contactEmail": "alex@storage.example.com",
+        "businessName": "Keep It Ltd"
+      },
+      "quantity": "1-29"
+    }
+  }
+}
