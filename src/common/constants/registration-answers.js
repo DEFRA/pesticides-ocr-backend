@@ -25,12 +25,18 @@ export const WHO_APPLIES = Object.freeze({
   CONTRACTOR: 'contractor'
 })
 
+// The frontend's PPP sectors page. conservation-environmental is no longer
+// offered, but stays valid for registrations saved before it was removed.
 export const PROFESSIONAL_SECTOR = Object.freeze({
   AGRICULTURE: 'agriculture',
   AMENITY: 'amenity',
+  BUSINESS_PREMISES: 'business-premises',
   CONSERVATION_ENVIRONMENTAL: 'conservation-environmental',
   FORESTRY: 'forestry',
-  HORTICULTURE: 'horticulture'
+  HORTICULTURE: 'horticulture',
+  PUBLIC_SERVICES: 'public-services',
+  SCHOOLS_UNIVERSITIES: 'schools-universities',
+  SPORTS_CLUBS: 'sports-clubs'
 })
 
 export const AGRI_SUBSECTORS = Object.freeze([

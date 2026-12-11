@@ -191,14 +191,15 @@ Public, called by the frontend to submit an application. It needs the frontend's
 }
 ```
 
-This is the frontend journey's answers (v1.4). Some are only required when the journey asks for them, and an answer to a page the journey skipped is rejected:
+This is the frontend journey's answers (v1.4). Some are only required when the journey asks for them, and an answer to a page the journey skipped is rejected (except `memberSchemes`, below):
 
 - `address` is either an address in Great Britain, with `addressRegion` (`england`, `scotland` or `wales`), or `{ "internationalAddress": "..." }`, free text up to 500 characters. `addressCounty` is optional and only comes from an address lookup.
 - `contactJobTitle` is optional on any contact, trimmed, and may be empty (up to 100 characters).
 - `usingPPPs` is required when `businessActivities` includes `using`.
 - `contractor` is required when `whoApplies` is `contractor`.
 - `agriSubsectors`, `amenitySubsectors` and `hortiSubsectors` are required when `professionalSectors` includes `agriculture`, `amenity` or `horticulture`.
-- `memberSchemes` is required (it can be empty, meaning none) unless `amenity` is the only one of those three sectors.
+- `memberSchemes` is required (it can be empty, meaning none) when `professionalSectors` includes `agriculture` or `horticulture`, the only routes where the journey asks. It isn't allowed when `amenity` is the only one of those three sectors, and is optional otherwise (registrations saved before the journey stopped asking may have it).
+- `professionalSectors` codes: `agriculture`, `amenity`, `business-premises`, `forestry`, `horticulture`, `public-services`, `schools-universities`, `sports-clubs`, and `conservation-environmental` (no longer offered, kept for older registrations).
 - `professionalSectors`, the sub-sectors and `memberSchemes` are the ticked codes followed by at most one answer of the applicant's own from the page's Other box (1 to 100 characters).
 - `storing` can include `no` only on its own. `storageLocation` is required when it includes `own`, and `storageContact` when it includes `third-party`.
 - `ownStorageAddresses` (1 to 20 addresses) is required when `storageLocation` includes `another-address`.
@@ -225,6 +226,12 @@ The payload is validated first, so an invalid one is a `400` whatever the header
 On a `403` the frontend sends the applicant back to verify the address. Nothing is saved on any of these.
 
 `EMAIL_VERIFICATION_REQUIRED_FOR_REGISTRATION` (default `false`) turns the header and verification check on, once a tier's frontend sends the journey token to `/register`. Deployed tiers log a warning at every boot while it's `false`.
+
+#### Contract test: every journey route is accepted by POST /register
+
+[`contract/register-examples/`](./contract/register-examples/README.md) holds example submissions that between them take every branch of the frontend journey's routing (selling only, using PPPs, a contractor, Other sector, sectors without sub-sectors, forestry, amenity, every sub-sector page, Other scheme, each way of storing, an address outside the UK). `src/routes/registration/register-contract.test.js` posts each one to `POST /register` and expects `201 Created`, so a schema change that rejects a route the journey sends fails a test.
+
+The frontend has an identical copy and checks its journey builds each one. When the schema or the journey changes, update the examples in the same pull request, copy them to the other repo, and run `npm run contract:check` to compare with the other repo's `main` (or `npm run contract:check -- <branch>` for a branch there). See the folder's README.
 
 ### GET /search
 
