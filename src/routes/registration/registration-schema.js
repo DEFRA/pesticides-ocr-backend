@@ -196,33 +196,13 @@ const includes = (...values) =>
 const askedWhen = (key, is, answer) =>
   answer.when(key, { is, then: Joi.required(), otherwise: Joi.forbidden() })
 
-const amenityOnly = includes(PROFESSIONAL_SECTOR.AMENITY).custom(
-  (sectors, helpers) =>
-    sectors.includes(PROFESSIONAL_SECTOR.AGRICULTURE) ||
-    sectors.includes(PROFESSIONAL_SECTOR.HORTICULTURE)
-      ? helpers.error('any.invalid')
-      : sectors
-)
-
 // The journey asks for assurance schemes only after the agricultural or
-// horticultural sub-sectors. Amenity-only organisations are never asked. For
-// other sectors they're optional: not asked now, but registrations saved
-// before may have them, and a PATCH re-checks the whole record.
-const memberSchemesSchema = codesWithOther(MEMBER_SCHEMES).when(
+// horticultural sub-sectors, and sends them (possibly empty) whenever it does.
+// For every other combination of sectors it never sends them.
+const memberSchemesSchema = askedWhen(
   'professionalSectors',
-  {
-    switch: [
-      {
-        is: includes(
-          PROFESSIONAL_SECTOR.AGRICULTURE,
-          PROFESSIONAL_SECTOR.HORTICULTURE
-        ),
-        then: Joi.required()
-      },
-      { is: amenityOnly, then: Joi.forbidden() }
-    ],
-    otherwise: Joi.optional()
-  }
+  includes(PROFESSIONAL_SECTOR.AGRICULTURE, PROFESSIONAL_SECTOR.HORTICULTURE),
+  codesWithOther(MEMBER_SCHEMES)
 )
 
 const SELECT_STORING_MESSAGE = 'Select where the products are stored'

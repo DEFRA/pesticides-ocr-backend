@@ -1,5 +1,5 @@
 {
-  "description": "Uses PPPs: applies them itself, agriculture with an assurance scheme, stores them at its main address",
+  "description": "Uses PPPs: applies them itself, agriculture with no assurance scheme (skips the optional page), stores them at its main address",
   "submission": {
     "primaryContact": {
       "contactName": "Jo Bloggs",
@@ -20,7 +20,7 @@
       "whoApplies": "self",
       "professionalSectors": ["agriculture"],
       "agriSubsectors": ["arable"],
-      "memberSchemes": ["red-tractor"],
+      "memberSchemes": [],
       "storing": ["own"],
       "storageLocation": ["main-address"],
       "quantity": "30-59"

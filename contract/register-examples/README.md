@@ -27,7 +27,7 @@ Each file is one route, named `NN-route-name.json`:
 | File                                   | Route                                                                                               |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `01-selling-only`                      | Sells PPPs only: no using PPPs questions                                                            |
-| `02-using-standard`                    | Uses PPPs: applies them itself, agriculture with a scheme, stores at its main address               |
+| `02-using-standard`                    | Uses PPPs: applies them itself, agriculture, skips schemes (sends `[]`), stores at main address     |
 | `03-selling-and-using`                 | Sells and uses PPPs: horticulture, stores only with a third party                                   |
 | `04-contractor-applies`                | A contractor applies the PPPs; agriculture and horticulture                                         |
 | `05-other-sector`                      | Sector described under Other: no sub-sectors, no schemes                                            |
@@ -70,14 +70,29 @@ Then copy the same files into the other repo, in a pull request there, and
 check they match:
 
 ```bash
-npm run contract:check                # against the other repo's main
-npm run contract:check -- my-branch   # against a branch there, e.g. its open pull request
+npm run contract:check                    # against the other repo's main
+npm run contract:check -- my-branch,main  # the first of these it has the folder on
 ```
 
-It compares this folder with the other repo's copy on GitHub and lists any file
-that differs. Both copies must match once both pull requests are merged. If the
-folder isn't on that branch, it says so (for example before the other pull
-request is merged). Set `GITHUB_TOKEN` if GitHub rate-limits you. Behind a
-proxy, run it with `NODE_USE_ENV_PROXY=1` and your `HTTPS_PROXY`, and if the
-proxy inspects TLS (such as Zscaler), `NODE_EXTRA_CA_CERTS` set to its root
-certificate.
+### What the check does
+
+`contract:check` compares this folder with the other repo's copy on GitHub and
+lists any file that differs, exiting non-zero. It tries each branch given (the
+argument, or `CONTRACT_REMOTE_REF`, default `main`) and uses the first one the
+other repo has the folder on. If none has it, it fails, so a wrong branch name
+or a moved folder can't switch the check off.
+
+Both repos' pull request checks run it with the pull request's own branch name
+first, then `main`. So:
+
+- **Changing an example:** use the same branch name in both repos. Each pull
+  request is then checked against the other's, and they can be merged in
+  either order. Once one has merged, the other falls back to `main` and must
+  match it.
+- **A change in one repo only:** the other repo's `main` is the comparison, so
+  it fails until the other copy matches.
+
+Set `GITHUB_TOKEN` if GitHub rate-limits you; it is only sent to
+`api.github.com`. Behind a proxy, run it with `NODE_USE_ENV_PROXY=1` and your
+`HTTPS_PROXY`, and if the proxy inspects TLS (such as Zscaler),
+`NODE_EXTRA_CA_CERTS` set to its root certificate.

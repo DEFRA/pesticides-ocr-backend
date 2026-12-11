@@ -4,8 +4,13 @@
  * See contract/register-examples/README.md.
  *
  * Usage:
- *   npm run contract:check              # against the other repo's main
- *   npm run contract:check -- my-branch # against another branch there
+ *   npm run contract:check                   # against the other repo's main
+ *   npm run contract:check -- my-branch,main # the first of these it has
+ *
+ * The branches can also be set with CONTRACT_REMOTE_REF (default main). CI
+ * tries the pull request's own branch first, so two pull requests with the
+ * same branch name are checked against each other before either is merged.
+ * Exits 1 if the copies differ, or if none of the branches has the folder.
  *
  * Set GITHUB_TOKEN if GitHub's rate limit for anonymous requests is reached.
  * Behind a proxy, run it with NODE_USE_ENV_PROXY=1 and HTTPS_PROXY set.
@@ -25,12 +30,15 @@ const OTHER_REPO = {
 const rootDir = fileURLToPath(new URL('..', import.meta.url))
 
 // { 'file name': 'contents' } for each file in a folder of examples.
+// Sub-folders are skipped, as they are in the other repo's listing.
 export function readLocalExamples(dir = path.join(rootDir, EXAMPLES_PATH)) {
   return Object.fromEntries(
-    readdirSync(dir).map((file) => [
-      file,
-      readFileSync(path.join(dir, file), 'utf8')
-    ])
+    readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => [
+        entry.name,
+        readFileSync(path.join(dir, entry.name), 'utf8')
+      ])
   )
 }
 
@@ -51,25 +59,30 @@ export function compareExamples(local, remote) {
 
 const TIMEOUT_MS = 10_000
 
-// The other repo's copy, read with GitHub's API. Throws if it can't be read,
-// rather than reporting every file as missing.
+const API_ORIGIN = 'https://api.github.com'
+
+// The other repo's copy, read with GitHub's API. Returns null if the folder
+// doesn't exist there (404). Throws if it can't be read otherwise, rather
+// than reporting every file as missing.
 export async function fetchRemoteExamples(repo, ref, fetchFn = fetch) {
-  const headers = {
+  const apiHeaders = {
     Accept: 'application/vnd.github+json',
     ...(process.env.GITHUB_TOKEN && {
       Authorization: `Bearer ${process.env.GITHUB_TOKEN}`
     })
   }
+  // The token is only ever sent to the GitHub API, never to download URLs.
   const get = (url) =>
-    fetchFn(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    fetchFn(url, {
+      headers: new URL(url).origin === API_ORIGIN ? apiHeaders : {},
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    })
 
   const listing = await get(
-    `https://api.github.com/repos/${repo}/contents/${EXAMPLES_PATH}?ref=${encodeURIComponent(ref)}`
+    `${API_ORIGIN}/repos/${repo}/contents/${EXAMPLES_PATH}?ref=${encodeURIComponent(ref)}`
   )
   if (listing.status === 404) {
-    throw new Error(
-      `${EXAMPLES_PATH} not found in ${repo} (${ref}): the branch or folder doesn't exist there, or the repo needs a GITHUB_TOKEN`
-    )
+    return null
   }
   if (!listing.ok) {
     throw new Error(
@@ -100,24 +113,48 @@ export function otherRepo(packageName) {
   return repo
 }
 
-async function main([ref = 'main']) {
-  const { name } = JSON.parse(
-    readFileSync(path.join(rootDir, 'package.json'), 'utf8')
-  )
-  const repo = otherRepo(name)
-  const differences = compareExamples(
-    readLocalExamples(),
-    await fetchRemoteExamples(repo, ref)
+// The branches to compare with, in order: the first one the other repo has the
+// folder on is used. A missing folder on all of them is an error, so a wrong
+// branch or a moved folder can't switch the check off.
+export function refsToTry(arg, env = process.env) {
+  return (arg ?? env.CONTRACT_REMOTE_REF ?? 'main')
+    .split(',')
+    .map((ref) => ref.trim())
+    .filter(Boolean)
+}
+
+export async function main(
+  [argRefs],
+  { packageName, local = readLocalExamples, fetchFn = fetch } = {}
+) {
+  const refs = refsToTry(argRefs)
+  const repo = otherRepo(
+    packageName ??
+      JSON.parse(readFileSync(path.join(rootDir, 'package.json'), 'utf8')).name
   )
 
-  if (differences.length) {
-    console.error(
-      `${EXAMPLES_PATH} doesn't match ${repo} (${ref}):\n${differences.join('\n')}`
-    )
-    return 1
+  for (const ref of refs) {
+    const remote = await fetchRemoteExamples(repo, ref, fetchFn)
+    if (remote === null) {
+      console.warn(`${EXAMPLES_PATH} not found in ${repo} (${ref})`)
+      continue
+    }
+
+    const differences = compareExamples(local(), remote)
+    if (differences.length) {
+      console.error(
+        `${EXAMPLES_PATH} doesn't match ${repo} (${ref}):\n${differences.join('\n')}`
+      )
+      return 1
+    }
+    console.log(`${EXAMPLES_PATH} matches ${repo} (${ref})`)
+    return 0
   }
-  console.log(`${EXAMPLES_PATH} matches ${repo} (${ref})`)
-  return 0
+
+  console.error(
+    `${EXAMPLES_PATH} not found in ${repo} on ${refs.join(' or ')}: the folder or branch doesn't exist there`
+  )
+  return 1
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -252,17 +252,30 @@ describe('POST /register', () => {
       expect(response.statusCode).toBe(201)
     })
 
-    test('still accepts member schemes for forestry, as saved before the journey stopped asking', async () => {
-      const response = await post(
-        withUsingPPPs(
-          { professionalSectors: [PROFESSIONAL_SECTOR.FORESTRY] },
-          'agriSubsectors',
-          'amenitySubsectors'
+    test.each([
+      ['forestry only', [PROFESSIONAL_SECTOR.FORESTRY]],
+      [
+        'amenity with forestry',
+        [PROFESSIONAL_SECTOR.AMENITY, PROFESSIONAL_SECTOR.FORESTRY]
+      ],
+      ['only an Other description', ['Pest control']]
+    ])(
+      'returns 400 for member schemes when %s is ticked',
+      async (_, professionalSectors) => {
+        const response = await post(
+          withUsingPPPs(
+            { professionalSectors },
+            'agriSubsectors',
+            'amenitySubsectors'
+          )
         )
-      )
 
-      expect(response.statusCode).toBe(201)
-    })
+        expect(response.statusCode).toBe(400)
+        expect(messageOf(response)).toContain(
+          '"usingPPPs.memberSchemes" is not allowed'
+        )
+      }
+    )
 
     test.each([
       [
@@ -326,7 +339,8 @@ describe('POST /register', () => {
         withUsingPPPs(
           { professionalSectors: [PROFESSIONAL_SECTOR.FORESTRY, '  Golf  '] },
           'agriSubsectors',
-          'amenitySubsectors'
+          'amenitySubsectors',
+          'memberSchemes'
         )
       )
 

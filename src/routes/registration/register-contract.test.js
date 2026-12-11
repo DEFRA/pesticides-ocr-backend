@@ -11,6 +11,21 @@ const EXAMPLES_DIR = fileURLToPath(
   new URL('../../../contract/register-examples', import.meta.url)
 )
 
+const EXPECTED_EXAMPLES = [
+  '01-selling-only',
+  '02-using-standard',
+  '03-selling-and-using',
+  '04-contractor-applies',
+  '05-other-sector',
+  '06-newer-sectors',
+  '07-forestry-only',
+  '08-amenity-only',
+  '09-all-subsector-pages',
+  '10-other-scheme',
+  '11-storage-addresses-and-third-party',
+  '12-international-address'
+]
+
 const examples = readdirSync(EXAMPLES_DIR)
   .filter((file) => file.endsWith('.json'))
   .map((file) => [
@@ -36,7 +51,7 @@ describe('POST /register accepts every journey route (contract)', () => {
   })
 
   test('has an example for each route', () => {
-    expect(examples.length).toBeGreaterThanOrEqual(12)
+    expect(examples.map(([name]) => name).sort()).toEqual(EXPECTED_EXAMPLES)
   })
 
   test.each(examples)('%s returns 201 Created', async (_name, example) => {
