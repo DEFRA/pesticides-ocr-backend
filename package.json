@@ -50,7 +50,7 @@
     "joi": "18.3.2",
     "jose": "6.2.13",
     "mongo-locks": "3.2.0",
-    "mongodb": "7.7.0",
+    "mongodb": "7.9.1",
     "notifications-node-client": "8.5.0",
     "pino": "10.4.0",
     "pino-pretty": "13.2.0",
@@ -71,6 +71,9 @@
   "overrides": {
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.8"
+    },
+    "mongodb-memory-server-core": {
+      "mongodb": "$mongodb"
     },
     "cross-spawn": "7.1.2",
     "joi": "18.3.2"
