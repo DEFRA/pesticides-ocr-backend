@@ -21,6 +21,7 @@ This file defines shared instructions for AI coding tools working in this reposi
 - Plugins: `src/plugins/*.js` (logging, tracing, pulse, mongodb, router)
 - Shared helpers: `src/common/helpers/**`
 - Services: `src/services/**`
+- Feature flags: `src/feature-flags/**` (registry + helpers), `src/plugins/feature-flags.js`
 
 ## Coding conventions
 
@@ -40,6 +41,7 @@ This file defines shared instructions for AI coding tools working in this reposi
 - Use Hapi response toolkit (`h.response(...)`) and `@hapi/boom` for HTTP errors.
 - Access Mongo via decorated `request.db` / `server.db` from the mongodb plugin.
 - Keep request validation failures explicit (see `fail-action` helper behavior).
+- Gate unreleased features with a flag declared in `src/feature-flags/definitions.js` (never ad-hoc env checks): gate routes with `withFeatureFlag` (module-level in `src/plugins/router.js`) or branch with `request.featureFlags.isEnabled(...)`. Every feature is gated and off by default (on in `dev` and locally); keep the flag list identical in the frontend. See README "Feature flags".
 
 ## Configuration and environment
 

@@ -125,6 +125,7 @@ git config --global core.autocrlf false
 | `/email-verifications`         | POST      | Email a magic link to confirm the applicant's address (see [POST /email-verifications](#post-email-verifications))                                                         |
 | `/email-verifications/verify`  | POST      | Use up a magic link, confirming the address, and optionally authorise access to one registration (see [POST /email-verifications/verify](#post-email-verificationsverify)) |
 | `/email-verifications/current` | GET       | The journey's latest link: none, pending, expired or verified (see [GET /email-verifications/current](#get-email-verificationscurrent))                                    |
+| `/feature-flags`               | GET       | The resolved feature flags, for the frontend to gate its pages (see [Feature flags](#feature-flags))                                                                       |
 
 ### POST /register
 
@@ -524,33 +525,50 @@ Errors: `401 JOURNEY_TOKEN_INVALID`, or `503 SERVICE_NOT_CONFIGURED` without `JO
 
 Each step is written to the CDP audit stream through `@defra/cdp-auditing`. Every event has `event`, the `journeyId` when there is one, and `emailHash` (an HMAC of the address under `EMAIL_VERIFICATION_HASH_SECRET`) when an address is involved. No event, metric or log line holds a token, token hash, link or address. In production the `x-journey-token` header is removed from request logs. Request bodies aren't logged, and no endpoint takes the token or address in its URL.
 
-| Event                                 | Extra fields                                                                         |
-| ------------------------------------- | ------------------------------------------------------------------------------------ |
-| `EMAIL_VERIFICATION_LINK_REQUESTED`   |                                                                                      |
-| `EMAIL_VERIFICATION_LINK_SENT`        | `expiresAt`                                                                          |
-| `EMAIL_VERIFICATION_LINK_SEND_FAILED` | `reason`: Notify's error type (`BadRequestError`, …) or the network error code       |
-| `EMAIL_VERIFICATION_RATE_LIMITED`     | `limit`: `cooldown`, `email`, `journey` or `global`. Never returned to the caller    |
-| `EMAIL_VERIFICATION_VERIFIED`         | `sameJourney`                                                                        |
-| `EMAIL_VERIFICATION_REJECTED`         | `code`: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_SUPERSEDED` or `TOKEN_ALREADY_USED` |
-| `REGISTRATION_EMAIL_NOT_VERIFIED`     | A `POST /register` refused with `EMAIL_NOT_VERIFIED`                                 |
+| Event                                 | Extra fields                                                                                                                                                                                                                  |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_VERIFICATION_LINK_REQUESTED`   |                                                                                                                                                                                                                               |
+| `EMAIL_VERIFICATION_LINK_SENT`        | `expiresAt`                                                                                                                                                                                                                   |
+| `EMAIL_VERIFICATION_LINK_SEND_FAILED` | `reason`: Notify's error type (`BadRequestError`, …) or the network error code                                                                                                                                                |
+| `EMAIL_VERIFICATION_RATE_LIMITED`     | `limit`: `cooldown`, `email`, `journey` or `global`. Never returned to the caller                                                                                                                                             |
+| `EMAIL_VERIFICATION_VERIFIED`         | `sameJourney`. With a `reference` supplied, recorded only once access has actually been granted (not when the link is merely consumed) — see "verifying with a reference" below                                               |
+| `EMAIL_VERIFICATION_REJECTED`         | `code`: `TOKEN_INVALID`, `TOKEN_EXPIRED`, `TOKEN_SUPERSEDED` or `TOKEN_ALREADY_USED`                                                                                                                                          |
+| `REGISTRATION_ACCESS_DENIED`          | `POST /email-verifications/verify` with a `reference` the verified email isn't entitled to. One event for both "no such registration" and "not yours" — the payload never reveals which (matching the identical 403 response) |
+| `EMAIL_VERIFICATION_RESTORED`         | A consumed link was put back to `pending` after a later failure (grant or token issue), so the applicant can retry with the same link                                                                                         |
+| `EMAIL_VERIFICATION_RESTORE_FAILED`   | The restore itself failed — the link is spent with no access granted; previously only a log line                                                                                                                              |
+| `REGISTRATION_EMAIL_NOT_VERIFIED`     | A `POST /register` refused with `EMAIL_NOT_VERIFIED`                                                                                                                                                                          |
 
 Counters, through `@defra/cdp-metrics`:
 
-| Metric                         | Dimensions                  |
-| ------------------------------ | --------------------------- |
-| `emailVerificationLinkSent`    |                             |
-| `emailVerificationSendFailed`  |                             |
-| `emailVerificationRateLimited` | `limit`, as for the event   |
-| `emailVerificationVerified`    |                             |
-| `emailVerificationRejected`    | `outcome`: the `code` above |
-| `registrationEmailNotVerified` |                             |
+| Metric                           | Dimensions                  |
+| -------------------------------- | --------------------------- |
+| `emailVerificationLinkSent`      |                             |
+| `emailVerificationSendFailed`    |                             |
+| `emailVerificationRateLimited`   | `limit`, as for the event   |
+| `emailVerificationVerified`      |                             |
+| `emailVerificationRejected`      | `outcome`: the `code` above |
+| `emailVerificationAccessDenied`  |                             |
+| `emailVerificationRestored`      |                             |
+| `emailVerificationRestoreFailed` |                             |
+| `registrationEmailNotVerified`   |                             |
 
 A failed audit write or metric is logged and never changes the response.
+
+#### Verifying with a reference: why VERIFIED is recorded once, and what else is recorded
+
+When `POST /email-verifications/verify` is called with a `reference` (external-user RBAC), the one-time link is consumed before access is granted, and a failed grant restores it to `pending` for a retry (see "POST /email-verifications/verify" above). To keep "verified" meaning "the applicant was granted access" rather than merely "the token was consumed":
+
+- `EMAIL_VERIFICATION_VERIFIED` / `emailVerificationVerified` is recorded **once**, only after `grantAccessAndIssueToken` succeeds — never at the moment the link is consumed. A denied attempt followed by a successful retry, or a failed grant followed by a successful retry, each still records exactly one `EMAIL_VERIFICATION_VERIFIED`, not two.
+- Each denied entitlement check (the pre-check before consuming the link, and the re-check immediately before granting) records one `REGISTRATION_ACCESS_DENIED` / `emailVerificationAccessDenied`, with the same payload shape whether the registration doesn't exist or just isn't the applicant's — so the audit trail can never be used to tell those two cases apart, even though it makes repeated attempts against a pending link visible.
+- A link restored to `pending` after a later failure records `EMAIL_VERIFICATION_RESTORED` / `emailVerificationRestored`; if the restore itself fails, `EMAIL_VERIFICATION_RESTORE_FAILED` / `emailVerificationRestoreFailed` is recorded instead (and the original error is still returned to the caller).
+
+Behaviour without a `reference` is unchanged: `EMAIL_VERIFICATION_VERIFIED` is recorded as soon as the link is consumed, since there is nothing left afterwards that could fail.
 
 Proposed alerts:
 
 - Notify failures above 5% of sends over 15 minutes: `emailVerificationSendFailed` / (`emailVerificationLinkSent` + `emailVerificationSendFailed`).
 - The global cap is reached: any `emailVerificationRateLimited` with `limit` = `global`.
+- Repeated `emailVerificationAccessDenied` from the same journey in a short window may indicate an applicant (or an attacker holding a valid link) probing for a valid registration reference.
 
 The dashboards and alerts are set up in CDP and Grafana, not in this repository.
 
@@ -567,7 +585,7 @@ The frontend records journey and feedback events, each at most once per session:
 | `POST /metrics/feedback-starts`      | opening the feedback survey via the frontend `/feedback` route |
 | `POST /metrics/feedback-returns`     | visiting the survey's return page, `/feedback/thank-you`       |
 
-These are public, as applicants aren't signed in. When `JOURNEY_TOKEN_SECRET` is set (the same value on the frontend), each must carry the frontend's signed per-session token in an `x-journey-token` header: a missing or forged token is a `401`, and a repeated one is stored once. Only a timestamp is stored, plus the token's session nonce when the token is required. All return `204`.
+These are public, as applicants aren't signed in. The journey beacons are gated by the `journeyMetricsEvents` feature flag and the feedback beacons by `feedback`; a disabled beacon returns `404`. When `JOURNEY_TOKEN_SECRET` is set (the same value on the frontend), each must carry the frontend's signed per-session token in an `x-journey-token` header: a missing or forged token is a `401`, and a repeated one is stored once. Only a timestamp is stored, plus the token's session nonce when the token is required. All return `204`.
 
 The read endpoints need case-officer bearer auth and accept optional inclusive `?from=` and `?to=` ISO dates:
 
@@ -681,6 +699,75 @@ Delivery is disabled unless **both** `GA_MEASUREMENT_ID` and `GA_API_SECRET` are
 - Compare processed server event counts with increases in backend metrics for controlled test journeys, using the same reporting period and timezone. Failed deliveries can leave GA below database totals; there is no guaranteed delivery or automatic reconciliation.
 - There is no historical backfill. The backend currently buckets and filters dates in UTC; monthly comparison with a `Europe/London` GA property depends on the separate timezone-alignment change.
 
+## Feature flags
+
+Feature flags let unfinished or staged features ship turned off and be switched on per tier, without a code change. The backend is the single source of truth for both services. It gates its own routes, and it publishes the resolved values so the frontend can gate its pages and links.
+
+| Piece                                                                    | Role                                                                                                                                                                                                                       |
+| :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`src/feature-flags/definitions.js`](./src/feature-flags/definitions.js) | The registry. Every flag is declared here, and only here: its name, description and default.                                                                                                                               |
+| `featureFlags` in [`src/config.js`](./src/config.js)                     | Generated from the registry. Each flag is a Boolean read from `FEATURE_FLAG_<NAME>` (e.g. `registerSearch` reads `FEATURE_FLAG_REGISTER_SEARCH`), which must be exactly `true` or `false`; any other value stops start-up. |
+| [`src/plugins/feature-flags.js`](./src/plugins/feature-flags.js)         | Decorates `server.featureFlags` and `request.featureFlags`, and returns `404` for routes gated by a disabled flag.                                                                                                         |
+| `GET /feature-flags`                                                     | Open endpoint returning `{ "featureFlags": { "registerSearch": false, ... } }` for the frontend.                                                                                                                           |
+
+Every feature of the service sits behind a flag, and every flag defaults to off (on `dev` and locally, all are on; see below):
+
+| Flag                   | Backend routes                                                                                                | Frontend pages                                                 |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------- |
+| `adminDashboard`       | none                                                                                                          | `/dashboard`                                                   |
+| `emailVerification`    | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                             |
+| `feedback`             | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them          |
+| `journeyMetricsEvents` | `POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`                                          | none; `/start` and `/not-eligible` skip their beacons when off |
+| `registerExport`       | `GET /export`                                                                                                 | `/search/export`, and its link                                 |
+| `registerSearch`       | `GET /search`, `GET /registrations/{reference}` (also served by `registrationUpdate`)                         | `/search`, and its dashboard link                              |
+| `registrationDelete`   | `DELETE /registrations/{reference}`                                                                           | none yet                                                       |
+| `registrationHistory`  | `GET /registrations/{reference}/history`                                                                      | none yet                                                       |
+| `registrationJourney`  | `POST /register`                                                                                              | `/start` to `/check-answers`, `/confirmation`, `/not-eligible` |
+| `registrationUpdate`   | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                  |
+| `serviceMetrics`       | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                   |
+
+**Dependent flags.** The applicant update journey needs both `registrationUpdate` and `emailVerification`: applicants get access to their registration only by verifying their email (`POST /email-verifications/verify`). With `registrationUpdate` on and `emailVerification` off, only case officers can update registrations, and the backend logs a warning at start-up. Turn the two on together.
+
+Always on: `/health`, `/whoami` and `/feature-flags`.
+
+Gate routes with `withFeatureFlag`, which sets the route's `options.plugins.featureFlag`. Whole route modules are gated where they're registered, in [`src/plugins/router.js`](./src/plugins/router.js); a module mixing features gates each route (see `src/routes/registration/registration.js`):
+
+```js
+import { FEATURE_FLAGS } from '#/feature-flags/definitions.js'
+import { withFeatureFlag } from '#/feature-flags/with-feature-flag.js'
+
+server.route(withFeatureFlag(FEATURE_FLAGS.REGISTER_SEARCH, search))
+```
+
+To serve a route when any of several flags is on, pass a list: `withFeatureFlag([FEATURE_FLAGS.REGISTER_SEARCH, FEATURE_FLAGS.REGISTRATION_UPDATE], route)` (as `GET /registrations/{reference}` does, being shared by search and update).
+
+A gated route whose flags are all off returns `404`, so the feature looks absent. The check runs before authentication, so a disabled protected route never answers `401` or `403`. Inside handlers and services, branch with `request.featureFlags.isEnabled(FEATURE_FLAGS.REGISTER_SEARCH)`.
+
+An undeclared flag fails loudly. `isEnabled('typo')` throws, and a route that references an unknown flag stops the server from starting.
+
+To add a flag:
+
+1. Declare it in `src/feature-flags/definitions.js` (off by default), saying which routes and pages it gates.
+2. Gate the backend code with it, and add tests for both states.
+3. Turn it on per tier by setting `FEATURE_FLAG_<NAME>=true` in `cdp-app-config`.
+
+**All features on in `dev` and locally.** On the environments in `ALL_FEATURES_ON_ENVIRONMENTS` in `definitions.js`, every flag defaults to on, so features are available without any config:
+
+- the CDP `dev` tier (`ENVIRONMENT=dev`);
+- local development, such as `npm run dev` and the tests, where `ENVIRONMENT` is unset and defaults to `local`. CDP always sets `ENVIRONMENT`, so no deployed tier is `local`.
+
+To turn a flag off there, set `FEATURE_FLAG_<NAME>=false` explicitly. Every other tier uses each flag's declared default (off), so turn features on per tier in `cdp-app-config`. The off state is tested in `src/plugins/router.feature-flags.test.js`.
+
+Flags must hold on/off switches only, never secrets or per-user data, because `GET /feature-flags` is unauthenticated.
+
+**Frontend coordination.** [pesticides-ocr-frontend](https://github.com/DEFRA/pesticides-ocr-frontend#feature-flags) reads `GET /feature-flags` through `OCR_BACKEND_URL`. It caches the values for `FEATURE_FLAGS_CACHE_TTL_SECONDS` (default 60) and uses them to 404 pages and hide links. The frontend has no flag env vars of its own, so flags are set per tier on the backend only.
+
+- The frontend declares the flag names it uses in `src/server/common/constants/feature-flags.js`, and they must match the names here exactly.
+- A frontend flag that the backend doesn't return is treated as off, and the frontend logs a warning. When renaming or removing a flag, change both services together, and roll out the backend flag before the frontend code that uses it.
+- If the backend is unreachable, the frontend keeps its last known values. Before the first successful load, every flag is off.
+- On the environments in the frontend's `ALL_FEATURES_ON_ENVIRONMENTS` (`dev` and local), a flag the backend hasn't returned (not loaded yet, unreachable, or not declared here) is treated as on instead. A value the backend does return is still used as-is.
+- The backend still gates its own API routes, so a stale or bypassed frontend can't reach a disabled feature.
+
 ## API authorisation (EQ-413)
 
 Protected routes require an `Authorization: Bearer <jwt>` header carrying a Microsoft Entra token. The reusable pieces live in [`src/auth/`](./src/auth):
@@ -785,6 +872,26 @@ Versions start at 1 when a registration is created, and each successful change a
 ### Version conflicts
 
 `update` and `softDelete` also require `expectedVersion`: the version the caller loaded, a non-negative integer. The change is made only if the registration is still at that version, so two people editing the same registration can't overwrite each other's changes. If it has changed since, nothing is saved and the call rejects with a `VersionConflictError` (`src/repositories/version-conflict-error.js`), with `code: 'VERSION_CONFLICT'`, the `reference`, the `expectedVersion` and the `currentVersion`. APIs should return it as `409 Conflict`. A registration that doesn't exist, or is deleted, isn't a conflict: the call returns `null` (`404 Not Found`). Inside `withTransaction`, a conflict rolls back the whole transaction, like any other failure.
+
+## Data-access boundary
+
+Registration data is reached only through `src/repositories` (routes → services → repositories → MongoDB), so audit history, soft-delete, transactions and version checks aren't bypassed by normal application code. `npm run lint` (part of the pull request checks) fails if application code outside the exceptions below:
+
+- imports the `mongodb` or `mongo-locks` packages,
+- imports the `OCR_REGISTRATION_COLLECTION`, `OCR_REGISTRATION_HISTORY_COLLECTION`, `REGISTRATION_ACCESS_COLLECTION` or `AUDIT_HISTORY_COLLECTION` names from `src/common/constants/collections.js`, or
+- opens one of those collections by name with `.collection('ocr-registration…')` or `.collection('audit_history')`, or
+- loads the driver or `collections.js` with a dynamic `import()`, which the rules can't check.
+
+Use `request.registrations` instead. The rules and the exceptions are in `eslint.config.js`, and `eslint.config.test.js` checks that they fail as intended. The exceptions are explicit:
+
+| Exception                                                                                             | Why                                                      |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `src/repositories/**`                                                                                 | the persistence layer                                    |
+| `src/plugins/mongodb.js`                                                                              | opens the connection and builds the repositories         |
+| `src/**/*.test.js`, `scripts/delete-seed.test.js`, `src/routes/registration/registration.fixtures.js` | seed, check and clean up test data                       |
+| `scripts/seed.js`, `scripts/delete-seed.js`                                                           | development-only seed data, which the service never runs |
+
+The rule applies to user (registration) data only. The email-verification (`ocr-email-verifications`, `ocr-email-verification-rate-limits`) and metrics collections aren't user data and aren't restricted, so their services still use `request.db` directly. Access grants (`ocr-registration-access`) are restricted, and go through `src/repositories/registration-access.js` rather than the audited repository. Lint can't see through a variable collection name or a raw `request.db` handle, so review those in code review. `createRegistrationAccessRepository({ db: request.db })` in `src/auth/require-own-registration.js`, `src/routes/registration/registration.js` and `src/routes/email-verification/email-verifications.js` hands the handle to a repository and is an approved technical exception. A new exception needs a reviewed change to the list in `eslint.config.js`, with the reason added to this table; don't disable the rule inline.
 
 ## Database seeding
 
