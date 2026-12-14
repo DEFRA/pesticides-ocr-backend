@@ -899,7 +899,7 @@ Seed scripts are available for local development and testing.
 
 ### Seed records
 
-Insert sample registration records (uses `SED-XXX-XXX` references to distinguish from real data):
+Insert sample registration records. Each one matches the current `POST /register` schema and uses the same `PPP-XXX-XXX` reference as a real submission, with `isSeeded: true` to mark it as seed data:
 
 ```bash
 npm run db:seed                 # insert 10 records (default)
@@ -908,7 +908,7 @@ npm run db:seed -- --count=50   # insert 50 records
 
 ### Delete seeded records
 
-Remove all seeded records (those with a `SED-` reference prefix):
+Remove all seeded records (those marked `isSeeded: true`):
 
 ```bash
 npm run db:seed:delete
