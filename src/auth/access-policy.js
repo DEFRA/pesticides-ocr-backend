@@ -53,7 +53,7 @@ export const POLICY = Object.freeze({
   }
 })
 
-function assertPolicy(policy) {
+export function assertPolicy(policy) {
   for (const [role, { identity, actions, records }] of Object.entries(policy)) {
     if (!Object.hasOwn(STRATEGY_FOR, identity)) {
       throw new Error(`access policy: ${role} has an unknown identity`)

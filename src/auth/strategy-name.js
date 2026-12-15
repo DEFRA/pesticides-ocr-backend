@@ -1,5 +1,5 @@
 // The Hapi auth scheme + strategy name (they share it). Referenced by the plugin
-// that registers it and the requireRole helper (own module to avoid a cycle).
+// that registers it and the access policy (own module to avoid a cycle).
 export const ENTRA_STRATEGY_NAME = 'entra-bearer'
 
 // Strategy for the external-user access token issued after email
