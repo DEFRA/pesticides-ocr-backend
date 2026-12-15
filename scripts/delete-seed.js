@@ -1,6 +1,6 @@
 /**
  * Delete-seed script — removes all seeded registration records from MongoDB.
- * Targets only records whose reference starts with 'SED-'.
+ * Targets only records marked isSeeded: true by scripts/seed.js.
  *
  * Usage:
  *   node --env-file-if-exists=.env scripts/delete-seed.js
@@ -8,7 +8,7 @@
 
 import { MongoClient } from 'mongodb'
 import { fileURLToPath } from 'url'
-import { SEED_PREFIX } from './seed.js'
+import { SEED_MARKER } from './seed.js'
 import { OCR_REGISTRATION_COLLECTION } from '../src/common/constants/collections.js'
 
 const MONGO_URI =
@@ -26,9 +26,7 @@ export async function deleteSeed(
     const db = client.db(mongoDatabase)
     const collection = db.collection(OCR_REGISTRATION_COLLECTION)
 
-    const result = await collection.deleteMany({
-      reference: { $regex: `^${SEED_PREFIX}-` }
-    })
+    const result = await collection.deleteMany({ ...SEED_MARKER })
 
     console.log(
       `[delete-seed] Removed ${result.deletedCount} seeded record(s) from '${mongoDatabase}'.`

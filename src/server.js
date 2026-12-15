@@ -7,6 +7,7 @@ import { auth } from '#/auth/auth.js'
 import { router } from '#/plugins/router.js'
 import { requestLogger } from '#/plugins/request-logger.js'
 import { mongoDb } from '#/plugins/mongodb.js'
+import { featureFlags } from '#/plugins/feature-flags.js'
 import { failAction } from '#/common/helpers/fail-action.js'
 import { pulse } from '#/plugins/pulse.js'
 import { requestTracing } from '#/plugins/request-tracing.js'
@@ -47,6 +48,7 @@ export async function createServer() {
   // secureContext  - loads CA certificates from environment config
   // pulse          - provides shutdown handlers
   // mongoDb        - sets up mongo connection pool and attaches to `server` and `request` objects
+  // featureFlags   - attaches `featureFlags` to `server` and `request`; 404s routes gated by a disabled flag
   // router         - routes used in the app
   await server.register([
     requestLogger,
@@ -57,6 +59,10 @@ export async function createServer() {
     {
       plugin: mongoDb,
       options: config.get('mongo')
+    },
+    {
+      plugin: featureFlags,
+      options: { flags: config.get('featureFlags') }
     },
     auth, // registers the entra-bearer strategy before routes reference it
     router

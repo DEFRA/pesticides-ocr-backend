@@ -27,12 +27,10 @@ describe('deleteSeed', () => {
     mockClient.close.mockResolvedValue(undefined)
   })
 
-  test('deletes records matching the SED- prefix regex', async () => {
+  test('deletes only the records marked as seeded', async () => {
     await deleteSeed('mongodb://test', 'test-db')
 
-    expect(mockCollection.deleteMany).toHaveBeenCalledWith({
-      reference: { $regex: '^SED-' }
-    })
+    expect(mockCollection.deleteMany).toHaveBeenCalledWith({ isSeeded: true })
   })
 
   test('logs the number of deleted records', async () => {

@@ -58,6 +58,7 @@ const withContactEmail = (contactEmail) => ({
 // collection, so the gate's query is exercised as it runs in production.
 describe('POST /register: email verification gate', () => {
   let server
+  let createServer
   let config
   let logger
   let registrations
@@ -68,11 +69,12 @@ describe('POST /register: email verification gate', () => {
 
   beforeAll(async () => {
     // Imported here so config reads the in-memory MONGO_URI.
-    const [{ createServer }, configModule, loggerModule] = await Promise.all([
+    const [serverModule, configModule, loggerModule] = await Promise.all([
       import('#/server.js'),
       import('#/config.js'),
       import('#/common/helpers/logging/logger.js')
     ])
+    createServer = serverModule.createServer
     config = configModule.config
     logger = loggerModule.createLogger()
     originalSettings = structuredClone(config.get('emailVerification'))
@@ -296,6 +298,33 @@ describe('POST /register: email verification gate', () => {
 
     test('saves without a journey token or a verification', async () => {
       await expectSaved(await register({ headers: {} }))
+      expect(mockAudit).not.toHaveBeenCalled()
+      expect(mockCounter).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('with the emailVerification feature off', () => {
+    let flagOffServer
+
+    beforeAll(async () => {
+      config.set('featureFlags.emailVerification', false)
+      flagOffServer = await createServer()
+      await flagOffServer.initialize()
+      config.set('featureFlags.emailVerification', true)
+    })
+
+    afterAll(async () => {
+      await flagOffServer.stop({ timeout: 0 })
+    })
+
+    test('saves without a journey token or a verification, as applicants cannot verify', async () => {
+      const response = await flagOffServer.inject({
+        method: 'POST',
+        url: '/register',
+        payload: validRegistrationPayload
+      })
+
+      await expectSaved(response)
       expect(mockAudit).not.toHaveBeenCalled()
       expect(mockCounter).not.toHaveBeenCalled()
     })
