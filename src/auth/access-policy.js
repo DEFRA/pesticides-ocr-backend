@@ -53,30 +53,28 @@ export const POLICY = Object.freeze({
   }
 })
 
+function assertAction(role, { identity, records }, action) {
+  if (!Object.values(ACTION).includes(action)) {
+    throw new Error(`access policy: ${role} has an unknown action`)
+  }
+  if (identity === IDENTITY_TYPE.EXTERNAL && !EXTERNAL_ACTIONS.has(action)) {
+    throw new Error(`access policy: ${action} is staff only (${role})`)
+  }
+  if (ALL_RECORDS_ONLY_ACTIONS.has(action) && records !== RECORD_SCOPE.ALL) {
+    throw new Error(`access policy: ${action} needs all records (${role})`)
+  }
+}
+
 export function assertPolicy(policy) {
-  for (const [role, { identity, actions, records }] of Object.entries(policy)) {
-    if (!Object.hasOwn(STRATEGY_FOR, identity)) {
+  for (const [role, grant] of Object.entries(policy)) {
+    if (!Object.hasOwn(STRATEGY_FOR, grant.identity)) {
       throw new Error(`access policy: ${role} has an unknown identity`)
     }
-    if (!Object.values(RECORD_SCOPE).includes(records)) {
+    if (!Object.values(RECORD_SCOPE).includes(grant.records)) {
       throw new Error(`access policy: ${role} has an unknown record scope`)
     }
-    for (const action of actions) {
-      if (!Object.values(ACTION).includes(action)) {
-        throw new Error(`access policy: ${role} has an unknown action`)
-      }
-      if (
-        identity === IDENTITY_TYPE.EXTERNAL &&
-        !EXTERNAL_ACTIONS.has(action)
-      ) {
-        throw new Error(`access policy: ${action} is staff only (${role})`)
-      }
-      if (
-        ALL_RECORDS_ONLY_ACTIONS.has(action) &&
-        records !== RECORD_SCOPE.ALL
-      ) {
-        throw new Error(`access policy: ${action} needs all records (${role})`)
-      }
+    for (const action of grant.actions) {
+      assertAction(role, grant, action)
     }
   }
 }
