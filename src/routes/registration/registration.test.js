@@ -226,6 +226,95 @@ describe('POST /register', () => {
       expect(response.statusCode).toBe(201)
     })
 
+    // The journey asks for schemes only after agriculture or horticulture.
+    test.each([
+      ['forestry only', [PROFESSIONAL_SECTOR.FORESTRY]],
+      [
+        'the sectors without sub-sectors',
+        [
+          PROFESSIONAL_SECTOR.BUSINESS_PREMISES,
+          PROFESSIONAL_SECTOR.PUBLIC_SERVICES,
+          PROFESSIONAL_SECTOR.SCHOOLS_UNIVERSITIES,
+          PROFESSIONAL_SECTOR.SPORTS_CLUBS
+        ]
+      ],
+      ['only an Other description', ['Pest control']]
+    ])('accepts no member schemes for %s', async (_, professionalSectors) => {
+      const response = await post(
+        withUsingPPPs(
+          { professionalSectors },
+          'agriSubsectors',
+          'amenitySubsectors',
+          'memberSchemes'
+        )
+      )
+
+      expect(response.statusCode).toBe(201)
+    })
+
+    test.each([
+      ['forestry only', [PROFESSIONAL_SECTOR.FORESTRY]],
+      [
+        'amenity with forestry',
+        [PROFESSIONAL_SECTOR.AMENITY, PROFESSIONAL_SECTOR.FORESTRY]
+      ],
+      ['only an Other description', ['Pest control']]
+    ])(
+      'returns 400 for member schemes when %s is ticked',
+      async (_, professionalSectors) => {
+        const response = await post(
+          withUsingPPPs(
+            { professionalSectors },
+            'agriSubsectors',
+            'amenitySubsectors'
+          )
+        )
+
+        expect(response.statusCode).toBe(400)
+        expect(messageOf(response)).toContain(
+          '"usingPPPs.memberSchemes" is not allowed'
+        )
+      }
+    )
+
+    test.each([
+      [
+        'horticulture',
+        {
+          professionalSectors: [PROFESSIONAL_SECTOR.HORTICULTURE],
+          hortiSubsectors: ['orchards']
+        },
+        ['agriSubsectors', 'amenitySubsectors']
+      ],
+      [
+        'agriculture',
+        { professionalSectors: [PROFESSIONAL_SECTOR.AGRICULTURE] },
+        ['amenitySubsectors']
+      ],
+      [
+        'agriculture and amenity',
+        {
+          professionalSectors: [
+            PROFESSIONAL_SECTOR.AGRICULTURE,
+            PROFESSIONAL_SECTOR.AMENITY
+          ]
+        },
+        []
+      ]
+    ])(
+      'returns 400 without member schemes when %s is ticked',
+      async (_, answers, omitted) => {
+        const response = await post(
+          withUsingPPPs(answers, ...omitted, 'memberSchemes')
+        )
+
+        expect(response.statusCode).toBe(400)
+        expect(messageOf(response)).toContain(
+          '"usingPPPs.memberSchemes" is required'
+        )
+      }
+    )
+
     test('accepts an empty list of member schemes', async () => {
       const response = await post(withUsingPPPs({ memberSchemes: [] }))
 
@@ -250,7 +339,8 @@ describe('POST /register', () => {
         withUsingPPPs(
           { professionalSectors: [PROFESSIONAL_SECTOR.FORESTRY, '  Golf  '] },
           'agriSubsectors',
-          'amenitySubsectors'
+          'amenitySubsectors',
+          'memberSchemes'
         )
       )
 

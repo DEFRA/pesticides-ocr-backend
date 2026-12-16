@@ -1,0 +1,30 @@
+{
+  "description": "Agriculture, amenity and horticulture: every sub-sector page, then assurance schemes",
+  "submission": {
+    "primaryContact": {
+      "contactName": "Jo Bloggs",
+      "contactJobTitle": "Farm manager",
+      "contactTelephone": "01234 567890",
+      "contactEmail": "jo@example.com"
+    },
+    "businessName": "Pesticides Ltd",
+    "address": {
+      "addressLine1": "Lower Meadow Barn",
+      "addressLine2": "",
+      "addressTown": "Leeds",
+      "addressPostcode": "LS1 1AA",
+      "addressRegion": "england"
+    },
+    "businessActivities": ["using"],
+    "usingPPPs": {
+      "whoApplies": "self",
+      "professionalSectors": ["agriculture", "amenity", "horticulture"],
+      "agriSubsectors": ["arable", "potatoes"],
+      "amenitySubsectors": ["sports-public-amenity"],
+      "hortiSubsectors": ["ornamentals"],
+      "memberSchemes": ["red-tractor", "leaf"],
+      "storing": ["no"],
+      "quantity": "400-plus"
+    }
+  }
+}

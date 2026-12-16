@@ -34,6 +34,12 @@ jobs:
           npm run lint
           npm test
 
+      - name: Check register contract examples match the frontend
+        run: npm run contract:check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONTRACT_REMOTE_REF: ${{ github.head_ref }},main
+
       - name: Test Docker Image Build
         run: |
           set +e

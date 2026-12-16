@@ -1,0 +1,36 @@
+{
+  "description": "Forestry only: no sub-sectors and no assurance schemes are asked. Stores PPPs at one address other than its main address",
+  "submission": {
+    "primaryContact": {
+      "contactName": "Jo Bloggs",
+      "contactJobTitle": "Farm manager",
+      "contactTelephone": "01234 567890",
+      "contactEmail": "jo@example.com"
+    },
+    "businessName": "Pesticides Ltd",
+    "address": {
+      "addressLine1": "Lower Meadow Barn",
+      "addressLine2": "",
+      "addressTown": "Leeds",
+      "addressPostcode": "LS1 1AA",
+      "addressRegion": "england"
+    },
+    "businessActivities": ["using"],
+    "usingPPPs": {
+      "whoApplies": "self",
+      "professionalSectors": ["forestry"],
+      "storing": ["own"],
+      "storageLocation": ["another-address"],
+      "ownStorageAddresses": [
+        {
+          "addressLine1": "Forest Yard",
+          "addressLine2": "",
+          "addressTown": "Hereford",
+          "addressPostcode": "HR1 2AA",
+          "addressRegion": "england"
+        }
+      ],
+      "quantity": "150-399"
+    }
+  }
+}
