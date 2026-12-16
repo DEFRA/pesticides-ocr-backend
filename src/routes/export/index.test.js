@@ -205,7 +205,7 @@ describe('#exportRoute', () => {
     })
 
     test('does not read registrations for a malformed reference', async () => {
-      const read = vi.spyOn(server.registrations, 'findByReference')
+      const read = vi.spyOn(server.registrations, 'search')
 
       await get('/export?reference=not-a-reference', officerToken)
 

@@ -18,7 +18,7 @@ function extractBearerToken(request) {
 
 // Map a verified/decoded token payload onto Hapi credentials. `scope` is set to
 // the token's app roles so routes can authorise with Hapi's built-in scope
-// checking (see require-role.js). Only the fields the app needs are exposed —
+// checking (see access-policy.js). Only the fields the app needs are exposed —
 // the raw token claims (email, oid, tid, ipaddr, …) are deliberately NOT carried
 // on credentials, so a handler that logs/returns credentials can't leak PII.
 // `identityType` lets shared routes (e.g. registration GET/PATCH) branch on

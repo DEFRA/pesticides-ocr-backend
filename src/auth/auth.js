@@ -20,7 +20,7 @@ export function resolveEntra() {
 }
 
 // Registers the `entra-bearer` auth scheme + strategy. Routes opt in via
-// `options.auth` (see requireRole); it is NOT the server default, so open routes
+// `options.auth` (see requireAccess); it is NOT the server default, so open routes
 // such as /health stay unauthenticated.
 export const auth = {
   plugin: {

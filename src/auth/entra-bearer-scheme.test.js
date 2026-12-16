@@ -3,7 +3,7 @@ import Hapi from '@hapi/hapi'
 import { SignJWT, generateKeyPair } from 'jose'
 
 import { entraBearerScheme } from './entra-bearer-scheme.js'
-import { requireRole } from './require-role.js'
+import { ACTION, requireAccess } from './access-policy.js'
 import { ENTRA_STRATEGY_NAME } from './strategy-name.js'
 
 const ISSUER = 'https://login.microsoftonline.com/test-tenant/v2.0'
@@ -32,7 +32,7 @@ async function buildServer({ mode, getKeySet, resolveEntra }) {
   server.route({
     method: 'GET',
     path: '/protected',
-    options: { auth: requireRole('case_officer') },
+    options: { auth: requireAccess(ACTION.SEARCH) },
     handler: (request) => request.auth.credentials
   })
   await server.initialize()

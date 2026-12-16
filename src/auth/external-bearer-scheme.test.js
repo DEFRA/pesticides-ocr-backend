@@ -3,7 +3,7 @@ import Hapi from '@hapi/hapi'
 
 import { config } from '#/config.js'
 import { externalBearerScheme } from './external-bearer-scheme.js'
-import { requireExternalUser } from './require-own-registration.js'
+import { EXTERNAL_USER_ROLE } from '#/common/constants/roles.js'
 import { EXTERNAL_STRATEGY_NAME } from './strategy-name.js'
 import {
   issueExternalAccessToken,
@@ -17,7 +17,9 @@ async function buildServer() {
   server.route({
     method: 'GET',
     path: '/protected',
-    options: { auth: requireExternalUser() },
+    options: {
+      auth: { strategy: EXTERNAL_STRATEGY_NAME, scope: [EXTERNAL_USER_ROLE] }
+    },
     handler: (request) => request.auth.credentials
   })
   await server.initialize()
