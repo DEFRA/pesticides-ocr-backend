@@ -33,6 +33,7 @@ export async function insertSendingRecord(
     expiresAt,
     verifiedAt: null,
     supersededAt: null,
+    consumedAt: null,
     deniedAttempts: 0,
     purgeAt: addSeconds(now, settings.recordRetentionSeconds)
   })
@@ -183,15 +184,47 @@ export function findLatestRecord(db, journeyId) {
   )
 }
 
-// The journey's latest verification of `email` made after `since`, or null.
+// The journey's latest verification of `email` made after `since` that has not
+// yet been used to register, or null.
 export function findRecentVerification(db, { journeyId, email, since }) {
   return records(db).findOne(
     {
       journeyId,
       email,
       status: STATUS.VERIFIED,
-      verifiedAt: { $gt: since }
+      verifiedAt: { $gt: since },
+      consumedAt: null
     },
     { sort: { createdAt: -1 } }
+  )
+}
+
+// Spends the journey's latest unused verification of `email` on a registration,
+// in one atomic update, so of any number of concurrent submissions exactly one
+// gets it. Resolves to the record, or null if there is none to spend.
+export function consumeRecentVerification(
+  db,
+  { journeyId, email, since, now }
+) {
+  return records(db).findOneAndUpdate(
+    {
+      journeyId,
+      email,
+      status: STATUS.VERIFIED,
+      verifiedAt: { $gt: since },
+      consumedAt: null
+    },
+    { $set: { consumedAt: now } },
+    { sort: { createdAt: -1 }, returnDocument: 'after' }
+  )
+}
+
+// Undoes consumeRecentVerification when the registration then failed to save,
+// so the applicant can resubmit without verifying again. Matches the exact
+// consumedAt this attempt set, so it can never reopen one a later request spent.
+export function releaseConsumedVerification(db, { _id, consumedAt }) {
+  return records(db).updateOne(
+    { _id, consumedAt },
+    { $set: { consumedAt: null } }
   )
 }

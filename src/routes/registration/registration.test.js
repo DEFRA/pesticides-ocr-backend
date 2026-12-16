@@ -4,7 +4,6 @@ import {
   JOURNEY,
   JOURNEY_SECRET,
   journeyToken,
-  seedVerification,
   validRegistrationPayload
 } from '#/routes/registration/registration.fixtures.js'
 import {
@@ -21,12 +20,13 @@ vi.mock('#/services/registration/registration.js', () => ({
 }))
 
 // The email verification gate itself is covered against the real records in
-// registration-email-verification.test.js. Here the contact email is verified
-// for the journey, so every request reaches validation and saving as before.
+// registration-email-verification.test.js. Here the gate is off, so every
+// request reaches validation and saving.
 describe('POST /register', () => {
   let server
   let config
   let originalJourneySecret
+  let originalGate
 
   beforeAll(async () => {
     const [{ createServer }, configModule] = await Promise.all([
@@ -36,13 +36,15 @@ describe('POST /register', () => {
     config = configModule.config
     originalJourneySecret = config.get('journeyToken.secret')
     config.set('journeyToken.secret', JOURNEY_SECRET)
+    originalGate = config.get('emailVerification.requiredForRegistration')
+    config.set('emailVerification.requiredForRegistration', false)
     server = await createServer()
     await server.initialize()
-    await seedVerification(server.db)
   })
 
   afterAll(async () => {
     config.set('journeyToken.secret', originalJourneySecret)
+    config.set('emailVerification.requiredForRegistration', originalGate)
     await server.stop({ timeout: 1000 })
   })
 

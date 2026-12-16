@@ -50,6 +50,7 @@ describe('server journey events through the API', () => {
   let config
   let originalSettings
   let originalSecret
+  let originalGate
 
   beforeAll(async () => {
     const [{ createServer }, configModule] = await Promise.all([
@@ -59,6 +60,9 @@ describe('server journey events through the API', () => {
     config = configModule.config
     originalSettings = config.get('googleAnalytics')
     originalSecret = config.get('journeyToken.secret')
+    originalGate = config.get('emailVerification.requiredForRegistration')
+    // The registration gate is covered in registration-email-verification.test.js.
+    config.set('emailVerification.requiredForRegistration', false)
     server = await createServer()
     await server.initialize()
   })
@@ -77,6 +81,7 @@ describe('server journey events through the API', () => {
   afterAll(async () => {
     config.set('googleAnalytics', originalSettings)
     config.set('journeyToken.secret', originalSecret)
+    config.set('emailVerification.requiredForRegistration', originalGate)
     await server.stop()
   })
 

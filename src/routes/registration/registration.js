@@ -5,7 +5,8 @@ import { config } from '#/config.js'
 import { FEATURE_FLAGS } from '#/feature-flags/definitions.js'
 import { withFeatureFlag } from '#/feature-flags/with-feature-flag.js'
 import { saveRegistration } from '#/services/registration/registration.js'
-import { isEmailVerifiedForJourney } from '#/services/email-verification/registration-gate.js'
+import { consumeVerifiedEmailForJourney } from '#/services/email-verification/registration-gate.js'
+import { releaseConsumedVerification } from '#/services/email-verification/verification-records.js'
 import { missingEmailVerificationSettings } from '#/services/email-verification/config-guard.js'
 import { normaliseEmail } from '#/services/email-verification/email-address.js'
 import { requireJourneyId } from '#/common/helpers/require-journey-id.js'
@@ -72,13 +73,15 @@ function requestIdFromTrace() {
 // verification. Skipped on a tier that has turned the gate off for its
 // frontend to catch up, or that has the emailVerification feature off: its
 // /email-verifications routes answer 404 and the frontend skips the step, so
-// no applicant could ever verify.
+// no applicant could ever verify. The verification is spent by the check, so
+// it registers one submission only; resolves to the spent record (or null when
+// the gate is skipped) for the caller to release if the save fails.
 async function requireVerifiedContactEmail(request) {
   if (
     !config.get('emailVerification.requiredForRegistration') ||
     !request.featureFlags.isEnabled(FEATURE_FLAGS.EMAIL_VERIFICATION)
   ) {
-    return
+    return null
   }
 
   if (missingEmailVerificationSettings().length > 0) {
@@ -90,9 +93,9 @@ async function requireVerifiedContactEmail(request) {
 
   const journeyId = requireJourneyId(request)
 
-  let verified
+  let verification
   try {
-    verified = await isEmailVerifiedForJourney(request.db, {
+    verification = await consumeVerifiedEmailForJourney(request.db, {
       journeyId,
       email: request.payload.primaryContact.contactEmail
     })
@@ -101,11 +104,26 @@ async function requireVerifiedContactEmail(request) {
     throw Boom.internal('Failed to check email verification')
   }
 
-  if (!verified) {
+  if (!verification) {
     throw withErrorCode(
       Boom.forbidden('The contact email address has not been verified'),
       EMAIL_NOT_VERIFIED
     )
+  }
+  return verification
+}
+
+// Gives the verification back after a failed save so the applicant can
+// resubmit. A failure to do so is logged, not thrown: the 500 for the save
+// is the response that matters, and the applicant can verify again.
+async function releaseVerification(request, verification) {
+  if (!verification) {
+    return
+  }
+  try {
+    await releaseConsumedVerification(request.db, verification)
+  } catch (err) {
+    request.log(['error'], err)
   }
 }
 
@@ -127,7 +145,7 @@ export const register = [
       }
     },
     handler: async (request, h) => {
-      await requireVerifiedContactEmail(request)
+      const verification = await requireVerifiedContactEmail(request)
 
       try {
         const result = await saveRegistration(
@@ -138,6 +156,7 @@ export const register = [
         return h.response({ reference: result.reference }).code(HTTP_CREATED)
       } catch (err) {
         request.log(['error'], err)
+        await releaseVerification(request, verification)
         throw Boom.internal('Failed to save registration')
       }
     }

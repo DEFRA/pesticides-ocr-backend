@@ -28,14 +28,20 @@ const payload = {
 
 describe('POST /register through the audited repository', () => {
   let server
+  let originalGate
 
+  // The verification gate is covered in registration-email-verification.test.js;
+  // this suite is about what is stored.
   beforeAll(async () => {
     const { createServer } = await import('#/server.js')
+    originalGate = config.get('emailVerification.requiredForRegistration')
+    config.set('emailVerification.requiredForRegistration', false)
     server = await createServer()
     await server.initialize()
   })
 
   afterAll(async () => {
+    config.set('emailVerification.requiredForRegistration', originalGate)
     await server.stop({ timeout: 0 })
   })
 

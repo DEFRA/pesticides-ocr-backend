@@ -1,0 +1,958 @@
+{
+  "info": {
+    "name": "Pesticides OCR Backend: Email Verification and Register Gate",
+    "description": "Email verification gate on `POST /register`: proves that only a contact email verified on the same journey can be submitted, that a verification is single-use, and that direct API calls cannot bypass it.\n\n## Setup\n1. Backend running with `JOURNEY_TOKEN_SECRET`, `EMAIL_VERIFICATION_HASH_SECRET`, `EMAIL_VERIFICATION_LINK_BASE_URL`, `NOTIFY_API_KEY` and `NOTIFY_TEMPLATE_EMAIL_VERIFICATION_LINK` set, `FEATURE_FLAG_EMAIL_VERIFICATION` on, and `EMAIL_VERIFICATION_REQUIRED_FOR_REGISTRATION` not set to false (it defaults to true).\n2. Set `baseUrl`, `journeyTokenSecret` (the backend's JOURNEY_TOKEN_SECRET) and `email` (an inbox you can read).\n3. Run the folders in order. Folders 2 and 4 pause for you to paste a token from the email into `linkToken` / `linkToken2`, then continue.\n\n## Notes\n- The collection pre-request script signs `x-journey-token` as `<nonce>.<HMAC-SHA256(nonce)>`, exactly as the frontend does. \"Start a NEW journey\" clears the nonce.\n- The API never returns the raw link token, by design: it only exists in the email.\n- Folders 3 and 4 depend on the state left by folder 2, so run 1 to 5 in sequence rather than individually.\n- Verification emails are rate-limited (cooldown 60s between sends per journey, 5 per address per hour). Wait between runs, or restart the backend with a fresh DB.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Direct API calls cannot bypass verification (no email verification done)",
+      "item": [
+        {
+          "name": "No x-journey-token -> 401 JOURNEY_TOKEN_INVALID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401))",
+                  "pm.test('code is JOURNEY_TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('JOURNEY_TOKEN_INVALID'))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "A script calling the API directly with no evidence is refused.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Empty x-journey-token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401))",
+                  "pm.test('code is JOURNEY_TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('JOURNEY_TOKEN_INVALID'))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": ""
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Forged / wrongly signed token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', () => pm.response.to.have.status(401))",
+                  "pm.test('code is JOURNEY_TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('JOURNEY_TOKEN_INVALID'))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "11111111-2222-3333-4444-555555555555.0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "The signature does not match JOURNEY_TOKEN_SECRET, so the nonce is not trusted.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Valid token but email never verified -> 403 EMAIL_NOT_VERIFIED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403))",
+                  "pm.test('code is EMAIL_NOT_VERIFIED', () => pm.expect(pm.response.json().code).to.eql('EMAIL_NOT_VERIFIED'))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "A correctly signed token alone is not enough: the server also needs a verified record for this journey and this email.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Client-supplied \"verified\" flags are ignored -> not 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('rejected (400 or 403), never saved', () => pm.expect([400, 403]).to.include(pm.response.code))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "Evidence comes only from the server-side record. Body fields cannot stand in for it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  },\n  \"verified\": true,\n  \"emailVerified\": true,\n  \"journeyId\": \"{{journeyNonce}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Invalid payload is still a 400 (validation runs first)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"businessName\": \"x\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Happy path: verify, then register (what the frontend does)",
+      "item": [
+        {
+          "name": "Start a NEW journey (clears the journey nonce)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('journeyNonce', '')",
+                  "pm.test('journey reset', () => pm.response.to.have.status(200))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/feature-flags",
+              "host": ["{{baseUrl}}"],
+              "path": ["feature-flags"]
+            },
+            "description": "Harmless call whose test script clears journeyNonce, so the next request signs a brand-new journey token. A journey is what a verification is bound to."
+          }
+        },
+        {
+          "name": "Current status -> none",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200))",
+                  "pm.test('status is none', () => pm.expect(pm.response.json().status).to.eql('none'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications/current",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications", "current"]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Request the magic link -> 202",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.response.to.have.status(202))",
+                  "pm.test('response has expiresAt and no email', () => { const b = pm.response.json(); pm.expect(b.expiresAt).to.be.a('string'); pm.expect(JSON.stringify(b)).to.not.include('@') })"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications"]
+            },
+            "description": "Sends a magic link through GOV.UK Notify. Read the link from the email; the token is the `token` query parameter. The API never returns it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Verify the link -> 200 VERIFIED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200))",
+                  "pm.test('outcome is VERIFIED', () => pm.expect(pm.response.json().outcome).to.eql('VERIFIED'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications", "verify"]
+            },
+            "description": "Paste the token from the email into the `linkToken` variable first.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{linkToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Current status -> verified",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200))",
+                  "pm.test('status is verified', () => pm.expect(pm.response.json().status).to.eql('verified'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications/current",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications", "current"]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "POST /register -> 201 + reference",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201))",
+                  "pm.test('has a reference', () => pm.expect(pm.response.json().reference).to.be.a('string'))",
+                  "pm.collectionVariables.set('reference', pm.response.json().reference)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. A verification is single-use (run straight after folder 2, same journey)",
+      "item": [
+        {
+          "name": "Same journey, same verification, second submission -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403))",
+                  "pm.test('code is EMAIL_NOT_VERIFIED', () => pm.expect(pm.response.json().code).to.eql('EMAIL_NOT_VERIFIED'))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "The verification was spent by the successful registration in folder 2, so it cannot register a second submission.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Current status no longer reports verified",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200))",
+                  "pm.test('status is not verified', () => pm.expect(pm.response.json().status).to.not.eql('verified'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications/current",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications", "current"]
+            },
+            "description": "A spent verification is not reported as verified (it shows pending or expired depending on the link expiry window)."
+          }
+        },
+        {
+          "name": "Re-using the same link -> 409 TOKEN_ALREADY_USED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 409', () => pm.response.to.have.status(409))",
+                  "pm.test('code is TOKEN_ALREADY_USED', () => pm.expect(pm.response.json().code).to.eql('TOKEN_ALREADY_USED'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications", "verify"]
+            },
+            "description": "The link itself is also one-time.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{linkToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Evidence is bound to the email and the journey",
+      "item": [
+        {
+          "name": "Start a NEW journey (clears the journey nonce)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('journeyNonce', '')",
+                  "pm.test('journey reset', () => pm.response.to.have.status(200))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/feature-flags",
+              "host": ["{{baseUrl}}"],
+              "path": ["feature-flags"]
+            },
+            "description": "Harmless call whose test script clears journeyNonce, so the next request signs a brand-new journey token. A journey is what a verification is bound to."
+          }
+        },
+        {
+          "name": "Request a link for {{email}} on a new journey -> 202",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 202', () => pm.response.to.have.status(202))",
+                  "pm.test('response has expiresAt and no email', () => { const b = pm.response.json(); pm.expect(b.expiresAt).to.be.a('string'); pm.expect(JSON.stringify(b)).to.not.include('@') })"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications"]
+            },
+            "description": "Sends a magic link through GOV.UK Notify. Read the link from the email; the token is the `token` query parameter. The API never returns it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Verify it -> 200 (paste the NEW token into linkToken2 first)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200))",
+                  "pm.test('outcome is VERIFIED', () => pm.expect(pm.response.json().outcome).to.eql('VERIFIED'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications", "verify"]
+            },
+            "description": "Needs a fresh, unused `linkToken2` pasted from the email.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{linkToken2}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Register with a DIFFERENT email than the verified one -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403))",
+                  "pm.test('code is EMAIL_NOT_VERIFIED', () => pm.expect(pm.response.json().code).to.eql('EMAIL_NOT_VERIFIED'))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "The verification belongs to {{email}}. Changing the address after verifying blocks submission.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{otherEmail}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Start a NEW journey (clears the journey nonce)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('journeyNonce', '')",
+                  "pm.test('journey reset', () => pm.response.to.have.status(200))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/feature-flags",
+              "host": ["{{baseUrl}}"],
+              "path": ["feature-flags"]
+            },
+            "description": "Harmless call whose test script clears journeyNonce, so the next request signs a brand-new journey token. A journey is what a verification is bound to."
+          }
+        },
+        {
+          "name": "Register on ANOTHER journey with the verified email -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', () => pm.response.to.have.status(403))",
+                  "pm.test('code is EMAIL_NOT_VERIFIED', () => pm.expect(pm.response.json().code).to.eql('EMAIL_NOT_VERIFIED'))",
+                  "pm.test('nothing was saved (no reference returned)', () => pm.expect(pm.response.json().reference).to.be.undefined)"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["register"]
+            },
+            "description": "The verification belongs to the previous journey. A different journey token cannot borrow it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"businessActivities\": [\n    \"using\",\n    \"selling\"\n  ],\n  \"businessName\": \"Postman Test Company\",\n  \"address\": {\n    \"addressLine1\": \"67 My Road\",\n    \"addressLine2\": \"My Village\",\n    \"addressTown\": \"My Town\",\n    \"addressCounty\": \"North Yorkshire\",\n    \"addressPostcode\": \"AB12 3CD\",\n    \"addressRegion\": \"england\"\n  },\n  \"primaryContact\": {\n    \"contactName\": \"Postman Tester\",\n    \"contactJobTitle\": \"Farm manager\",\n    \"contactTelephone\": \"01234567890\",\n    \"contactEmail\": \"{{email}}\"\n  },\n  \"usingPPPs\": {\n    \"whoApplies\": \"contractor\",\n    \"contractor\": {\n      \"contractorName\": \"Spray Contractors Ltd\",\n      \"address\": {\n        \"addressLine1\": \"2 Contractor Lane\",\n        \"addressTown\": \"Sprayton\",\n        \"addressPostcode\": \"CF10 1AA\",\n        \"addressRegion\": \"wales\"\n      }\n    },\n    \"professionalSectors\": [\n      \"agriculture\",\n      \"amenity\",\n      \"Golf course maintenance\"\n    ],\n    \"agriSubsectors\": [\n      \"arable\",\n      \"potatoes\"\n    ],\n    \"amenitySubsectors\": [\n      \"sports-public-amenity\"\n    ],\n    \"memberSchemes\": [\n      \"red-tractor\",\n      \"Scheme A\"\n    ],\n    \"storing\": [\n      \"own\",\n      \"third-party\"\n    ],\n    \"storageLocation\": [\n      \"main-address\",\n      \"another-address\"\n    ],\n    \"ownStorageAddresses\": [\n      {\n        \"addressLine1\": \"1 Other St\",\n        \"addressTown\": \"Othertown\",\n        \"addressPostcode\": \"SW1A 2AA\",\n        \"addressRegion\": \"england\"\n      }\n    ],\n    \"storageContact\": {\n      \"contactName\": \"Jane Doe\",\n      \"contactTelephone\": \"07700900000\",\n      \"contactEmail\": \"jane@example.com\",\n      \"businessName\": \"Storage Co\"\n    },\n    \"quantity\": \"60-149\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Failure responses the frontend relies on",
+      "item": [
+        {
+          "name": "Garbage link token -> 404 TOKEN_INVALID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404))",
+                  "pm.test('code is TOKEN_INVALID', () => pm.expect(pm.response.json().code).to.eql('TOKEN_INVALID'))"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-journey-token",
+                "value": "{{journeyToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/email-verifications/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["email-verifications", "verify"]
+            },
+            "description": "`garbageToken` is a well-formed but unknown token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{garbageToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Signs the journey token the same way the frontend/backend do: <nonce>.<hex HMAC-SHA256(nonce)>.",
+          "const secret = pm.collectionVariables.get('journeyTokenSecret')",
+          "if (!secret) { throw new Error('Set the journeyTokenSecret collection variable to the backend JOURNEY_TOKEN_SECRET') }",
+          "let nonce = pm.collectionVariables.get('journeyNonce')",
+          "if (!nonce) {",
+          "  nonce = pm.variables.replaceIn('{{$guid}}')",
+          "  pm.collectionVariables.set('journeyNonce', nonce)",
+          "}",
+          "const signature = CryptoJS.HmacSHA256(nonce, secret).toString(CryptoJS.enc.Hex)",
+          "pm.collectionVariables.set('journeyToken', `${nonce}.${signature}`)"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001"
+    },
+    {
+      "key": "journeyTokenSecret",
+      "value": "",
+      "description": "The backend's JOURNEY_TOKEN_SECRET (same value as the frontend's)."
+    },
+    {
+      "key": "email",
+      "value": "your.name@example.com",
+      "description": "An address you can read (on the Notify team-key guest list in non-production)."
+    },
+    {
+      "key": "otherEmail",
+      "value": "someone.else@example.com"
+    },
+    {
+      "key": "journeyNonce",
+      "value": ""
+    },
+    {
+      "key": "journeyToken",
+      "value": ""
+    },
+    {
+      "key": "linkToken",
+      "value": "",
+      "description": "Token from the first magic-link email (folder 2)."
+    },
+    {
+      "key": "linkToken2",
+      "value": "",
+      "description": "Token from the second magic-link email (folder 4)."
+    },
+    {
+      "key": "garbageToken",
+      "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "description": "43 characters, well-formed, never issued."
+    },
+    {
+      "key": "reference",
+      "value": "",
+      "description": "Set automatically by the happy path."
+    }
+  ]
+}

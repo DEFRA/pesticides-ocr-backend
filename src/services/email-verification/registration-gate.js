@@ -8,26 +8,31 @@ import {
   METRICS,
   countEmailVerification
 } from '#/services/email-verification/metrics.js'
-import { findRecentVerification } from '#/services/email-verification/verification-records.js'
+import { consumeRecentVerification } from '#/services/email-verification/verification-records.js'
 
 const logger = createLogger()
 
-// Whether `email` was verified for this journey within the verified TTL, so a
-// registration may be saved with it. A changed address, one
-// verified on another journey and a stale verification all have no match. A
-// refusal is logged by journey only, audited and counted.
-export async function isEmailVerifiedForJourney(db, { journeyId, email }) {
+// Spends the verification of `email` for this journey, made within the verified
+// TTL, on a registration. A verification is single-use: once spent it cannot
+// register another submission, so it is released (see
+// releaseConsumedVerification) if the save then fails. A changed address, one
+// verified on another journey, a stale verification and one already spent all
+// have no match. Resolves to the spent record, or null on a refusal, which is
+// logged by journey only, audited and counted.
+export async function consumeVerifiedEmailForJourney(db, { journeyId, email }) {
   const normalised = normaliseEmail(email)
   const verifiedTtlSeconds = config.get('emailVerification.verifiedTtlSeconds')
-  const since = new Date(Date.now() - verifiedTtlSeconds * MS_PER_SECOND)
+  const now = new Date()
+  const since = new Date(now.getTime() - verifiedTtlSeconds * MS_PER_SECOND)
 
-  const verification = await findRecentVerification(db, {
+  const verification = await consumeRecentVerification(db, {
     journeyId,
     email: normalised,
-    since
+    since,
+    now
   })
   if (verification) {
-    return true
+    return verification
   }
 
   logger.info({ journeyId }, 'Registration refused: email not verified')
@@ -36,5 +41,5 @@ export async function isEmailVerifiedForJourney(db, { journeyId, email }) {
     email: normalised
   })
   countEmailVerification(METRICS.REGISTRATION_NOT_VERIFIED)
-  return false
+  return null
 }
