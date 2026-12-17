@@ -114,12 +114,6 @@ export function buildContact(name = 'Seed') {
   }
 }
 
-// Amenity without agriculture or horticulture isn't asked about member schemes.
-const isAmenityOnly = (sectors) =>
-  sectors.includes(PROFESSIONAL_SECTOR.AMENITY) &&
-  !sectors.includes(PROFESSIONAL_SECTOR.AGRICULTURE) &&
-  !sectors.includes(PROFESSIONAL_SECTOR.HORTICULTURE)
-
 function buildStoring() {
   if (chance(3)) {
     return { storing: [STORING.NONE] }
@@ -182,7 +176,8 @@ export function buildUsingPPPs() {
         'Nursery'
       )
     }),
-    ...(!isAmenityOnly(sectorCodes) && {
+    ...((has(PROFESSIONAL_SECTOR.AGRICULTURE) ||
+      has(PROFESSIONAL_SECTOR.HORTICULTURE)) && {
       memberSchemes: chance(4) ? [] : pickSubset(MEMBER_SCHEMES)
     }),
     ...buildStoring(),
