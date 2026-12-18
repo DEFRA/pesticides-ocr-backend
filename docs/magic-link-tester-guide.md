@@ -100,6 +100,19 @@ If any of the above fails, that's a bug to report — please note exactly which 
 
 ---
 
+## 6a. Submitting a registration now needs a verified email (API level)
+
+The final submission (`POST /register`) is now checked by the backend itself, not just the frontend. Things to test:
+
+- Calling the API directly with no verification, a missing or forged `x-journey-token`, or made-up fields like `verified: true` is refused and nothing is saved (`401 JOURNEY_TOKEN_INVALID` or `403 EMAIL_NOT_VERIFIED`).
+- A verification works **once**. After a successful submission, submitting again in the same journey is refused with `403 EMAIL_NOT_VERIFIED`, and the frontend sends the applicant back to verify their email.
+- The verified email must match the one submitted, and the verification must belong to the same journey (same browser session).
+- If the submission fails to save (a 500), the verification is given back, so the applicant can try again without verifying a second time.
+
+Ready-made requests for all of this are in `email-verification-registration.postman_collection.json` (run folders 1 to 5 in order; its description explains the setup). For the full browser journey, also run the frontend against this backend: complete the form, confirm the email, submit, then use the browser back button or restart the journey in the same session and confirm you are asked to verify again.
+
+---
+
 ## 6. Who to ask if something's unclear
 
 Contact the development team with:

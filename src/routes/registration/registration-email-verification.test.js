@@ -182,6 +182,105 @@ describe('POST /register: email verification gate', () => {
     })
   })
 
+  describe('a verification used for one registration', () => {
+    test('cannot register a second submission', async () => {
+      await seedVerification(server.db)
+
+      await expectSaved(await register())
+      const second = await register()
+
+      expect(second.statusCode).toBe(403)
+      expect(JSON.parse(second.payload)).toMatchObject({
+        code: 'EMAIL_NOT_VERIFIED'
+      })
+      expect(await registrations.countDocuments()).toBe(1)
+    })
+
+    test('registers only one of concurrent submissions', async () => {
+      await seedVerification(server.db)
+
+      const responses = await Promise.all([register(), register(), register()])
+
+      expect(responses.map((r) => r.statusCode).sort()).toEqual([201, 403, 403])
+      expect(await registrations.countDocuments()).toBe(1)
+    })
+
+    test('is given back when saving fails, so the applicant can resubmit', async () => {
+      await seedVerification(server.db)
+      vi.spyOn(server.registrations, 'create').mockRejectedValueOnce(
+        new Error('write failed')
+      )
+
+      const failed = await register()
+      expect(failed.statusCode).toBe(500)
+      expect(await registrations.countDocuments()).toBe(0)
+
+      await expectSaved(await register())
+    })
+
+    test('is no longer reported as verified by the current-status check', async () => {
+      await seedVerification(server.db)
+      await expectSaved(await register())
+
+      const response = await server.inject({
+        method: 'GET',
+        url: '/email-verifications/current',
+        headers: { 'x-journey-token': journeyToken(JOURNEY) }
+      })
+
+      expect(JSON.parse(response.payload).status).not.toBe('verified')
+    })
+  })
+
+  describe('a direct API call', () => {
+    test('with no verification evidence is refused', async () => {
+      await expectRefused(
+        await register({ headers: {} }),
+        401,
+        'JOURNEY_TOKEN_INVALID'
+      )
+    })
+
+    test.each([
+      ['verified: true', { verified: true }],
+      ['emailVerified: true', { emailVerified: true }],
+      ['a journeyId', { journeyId: JOURNEY }]
+    ])('cannot bypass the check with %s in the body', async (_label, extra) => {
+      const response = await register({
+        payload: { ...validRegistrationPayload, ...extra }
+      })
+
+      // Never saved: the body is not evidence, so it is either rejected as an
+      // unknown field (400) or refused as unverified (403).
+      expect([400, 403]).toContain(response.statusCode)
+      expect(await registrations.countDocuments()).toBe(0)
+    })
+
+    test('cannot borrow another journey’s verification with a forged token', async () => {
+      await seedVerification(server.db, { journeyId: OTHER_JOURNEY })
+
+      await expectRefused(
+        await register({
+          headers: {
+            'x-journey-token': journeyToken(OTHER_JOURNEY, 'wrong-secret')
+          }
+        }),
+        401,
+        'JOURNEY_TOKEN_INVALID'
+      )
+    })
+
+    test('cannot bypass the check by sending the header with an empty value', async () => {
+      await seedVerification(server.db)
+
+      await expectRefused(
+        await register({ headers: { 'x-journey-token': '' } }),
+        401,
+        'JOURNEY_TOKEN_INVALID'
+      )
+    })
+  })
+
   describe('a contact email that is not verified for the journey', () => {
     test('is refused when it was never verified', async () => {
       await expectNotVerified(await register())

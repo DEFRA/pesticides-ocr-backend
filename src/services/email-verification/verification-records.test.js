@@ -10,6 +10,7 @@ import { generateLinkToken } from '#/services/email-verification/link-token.js'
 import {
   STATUS,
   activateRecord,
+  consumeRecentVerification,
   deleteSendingRecord,
   findByTokenHash,
   findLatestRecord,
@@ -17,6 +18,7 @@ import {
   insertSendingRecord,
   markVerified,
   recordDeniedAttempt,
+  releaseConsumedVerification,
   restorePending
 } from '#/services/email-verification/verification-records.js'
 
@@ -81,6 +83,7 @@ describe('#insertSendingRecord', () => {
       expiresAt,
       verifiedAt: null,
       supersededAt: null,
+      consumedAt: null,
       deniedAttempts: 0,
       purgeAt: new Date('2026-10-16T10:00:00.000Z')
     })
@@ -562,7 +565,8 @@ describe('#findRecentVerification', () => {
   const verifiedRecord = async ({
     journeyId = 'journey-1',
     email = 'jane@example.com',
-    verifiedAt = LATER
+    verifiedAt = LATER,
+    consumedAt = null
   } = {}) => {
     const { insertedId } = await records.insertOne({
       journeyId,
@@ -570,7 +574,8 @@ describe('#findRecentVerification', () => {
       tokenHash: generateLinkToken().tokenHash,
       status: STATUS.VERIFIED,
       createdAt: NOW,
-      verifiedAt
+      verifiedAt,
+      consumedAt
     })
     return insertedId
   }
@@ -592,7 +597,8 @@ describe('#findRecentVerification', () => {
   test.each([
     ['another journey', { journeyId: 'journey-2' }],
     ['another address', { email: 'john@example.com' }],
-    ['a verification at or before `since`', { verifiedAt: NOW }]
+    ['a verification at or before `since`', { verifiedAt: NOW }],
+    ['a verification already spent', { consumedAt: LATER }]
   ])('ignores %s', async (_label, overrides) => {
     await verifiedRecord(overrides)
 
@@ -603,5 +609,80 @@ describe('#findRecentVerification', () => {
         since: NOW
       })
     ).toBeNull()
+  })
+})
+
+describe('#consumeRecentVerification and #releaseConsumedVerification', () => {
+  const query = {
+    journeyId: 'journey-1',
+    email: 'jane@example.com',
+    since: NOW,
+    now: LATER
+  }
+
+  const insertVerified = async (overrides = {}) => {
+    const { insertedId } = await records.insertOne({
+      journeyId: 'journey-1',
+      email: 'jane@example.com',
+      tokenHash: generateLinkToken().tokenHash,
+      status: STATUS.VERIFIED,
+      createdAt: NOW,
+      verifiedAt: LATER,
+      ...overrides
+    })
+    return insertedId
+  }
+
+  test('spends a verification once, for exactly one of concurrent attempts', async () => {
+    await insertVerified()
+
+    const results = await Promise.all([
+      consumeRecentVerification(db, query),
+      consumeRecentVerification(db, query),
+      consumeRecentVerification(db, query)
+    ])
+
+    expect(results.filter(Boolean)).toHaveLength(1)
+    expect(results.find(Boolean).consumedAt).toEqual(LATER)
+  })
+
+  test('spends records that predate the consumedAt field', async () => {
+    await insertVerified()
+    await records.updateMany({}, { $unset: { consumedAt: '' } })
+
+    expect(await consumeRecentVerification(db, query)).not.toBeNull()
+  })
+
+  test.each([
+    ['a pending link', { status: STATUS.PENDING }],
+    ['a superseded link', { status: STATUS.SUPERSEDED }],
+    ['another journey', { journeyId: 'journey-2' }],
+    ['another address', { email: 'john@example.com' }],
+    ['a verification at or before `since`', { verifiedAt: NOW }]
+  ])('does not spend %s', async (_label, overrides) => {
+    await insertVerified(overrides)
+
+    expect(await consumeRecentVerification(db, query)).toBeNull()
+  })
+
+  test('releasing makes the verification spendable again', async () => {
+    await insertVerified()
+    const spent = await consumeRecentVerification(db, query)
+
+    await releaseConsumedVerification(db, spent)
+
+    expect(await consumeRecentVerification(db, query)).not.toBeNull()
+  })
+
+  test('releasing cannot reopen a verification a later request spent', async () => {
+    const _id = await insertVerified()
+    const spent = await consumeRecentVerification(db, query)
+
+    await releaseConsumedVerification(db, {
+      _id,
+      consumedAt: new Date(spent.consumedAt.getTime() - 1)
+    })
+
+    expect(await consumeRecentVerification(db, query)).toBeNull()
   })
 })
