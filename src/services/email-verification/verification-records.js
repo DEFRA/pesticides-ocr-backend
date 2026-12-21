@@ -33,6 +33,7 @@ export async function insertSendingRecord(
     expiresAt,
     verifiedAt: null,
     supersededAt: null,
+    consumedAt: null,
     deniedAttempts: 0,
     purgeAt: addSeconds(now, settings.recordRetentionSeconds)
   })
@@ -183,15 +184,59 @@ export function findLatestRecord(db, journeyId) {
   )
 }
 
-// The journey's latest verification of `email` made after `since`, or null.
+// The journey's latest verification of `email` made after `since` that has not
+// yet been used to register, or null.
 export function findRecentVerification(db, { journeyId, email, since }) {
   return records(db).findOne(
     {
       journeyId,
       email,
       status: STATUS.VERIFIED,
-      verifiedAt: { $gt: since }
+      verifiedAt: { $gt: since },
+      consumedAt: null
     },
     { sort: { createdAt: -1 } }
+  )
+}
+
+// Spends the journey's unused verifications of `email` on a registration.
+// Single-use holds per journey, not per record: the latest one is claimed in
+// one atomic update, so of any number of concurrent submissions exactly one
+// gets it, and the journey's other unused verifications of that address (e.g.
+// from "send again") are spent with it so none can register a second
+// submission. Resolves to the claimed record, or null if there is none.
+export async function consumeRecentVerification(
+  db,
+  { journeyId, email, since, now }
+) {
+  const unused = {
+    journeyId,
+    email,
+    status: STATUS.VERIFIED,
+    verifiedAt: { $gt: since },
+    consumedAt: null
+  }
+  const claimed = await records(db).findOneAndUpdate(
+    unused,
+    { $set: { consumedAt: now } },
+    { sort: { createdAt: -1 }, returnDocument: 'after' }
+  )
+  if (claimed) {
+    await records(db).updateMany(unused, { $set: { consumedAt: now } })
+  }
+  return claimed
+}
+
+// Undoes consumeRecentVerification when the registration then failed to save,
+// so the applicant can resubmit without verifying again. Restores every record
+// the attempt spent, matching the exact consumedAt it set, so it can never
+// reopen one a later request spent.
+export function releaseConsumedVerification(
+  db,
+  { journeyId, email, consumedAt }
+) {
+  return records(db).updateMany(
+    { journeyId, email, consumedAt },
+    { $set: { consumedAt: null } }
   )
 }

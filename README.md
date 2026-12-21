@@ -217,15 +217,17 @@ Reference numbers use the format `{PREFIX}-XXX-XXX` (uppercase alphanumeric). Th
 
 The payload is validated first, so an invalid one is a `400` whatever the header. Then:
 
-| Status | `code`                   | When                                                                                                                                                                     |
-| ------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 401    | `JOURNEY_TOKEN_INVALID`  | `x-journey-token` is missing or not validly signed                                                                                                                       |
-| 403    | `EMAIL_NOT_VERIFIED`     | The contact email has no verification for this journey: it was never verified, was verified on another journey, changed after verification, or was verified too long ago |
-| 503    | `SERVICE_NOT_CONFIGURED` | `JOURNEY_TOKEN_SECRET` or any other email verification setting (hash secret, link base URL, Notify key or template ID) isn't set on this tier                            |
+| Status | `code`                   | When                                                                                                                                                                                                          |
+| ------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401    | `JOURNEY_TOKEN_INVALID`  | `x-journey-token` is missing or not validly signed                                                                                                                                                            |
+| 403    | `EMAIL_NOT_VERIFIED`     | The contact email has no unused verification for this journey: it was never verified, was verified on another journey, changed after verification, was verified too long ago, or was already used to register |
+| 503    | `SERVICE_NOT_CONFIGURED` | `JOURNEY_TOKEN_SECRET` or any other email verification setting (hash secret, link base URL, Notify key or template ID) isn't set on this tier                                                                 |
 
 On a `403` the frontend sends the applicant back to verify the address. Nothing is saved on any of these.
 
-`EMAIL_VERIFICATION_REQUIRED_FOR_REGISTRATION` (default `false`) turns the header and verification check on, once a tier's frontend sends the journey token to `/register`. Deployed tiers log a warning at every boot while it's `false`.
+A verification is single-use per journey, not per verification record: a successful `POST /register` spends every unused verification of that email on the journey, not just the newest. A journey can hold several (for example the applicant verifies one link, presses "send again" and verifies the new one too), and none of them can register a second submission, such as a back-button resubmit. `GET /email-verifications/current` stops reporting `verified` once the registration has used them. If the save itself fails, everything that attempt spent is given back, so the applicant can resubmit without verifying again. The claim on the newest record is one atomic update, so of any number of concurrent submissions exactly one succeeds. Evidence is checked server-side against the stored verification record; nothing the client sends other than the signed journey token is trusted.
+
+`EMAIL_VERIFICATION_REQUIRED_FOR_REGISTRATION` (default `true`) turns the header and verification check on, so the API cannot be called directly to skip verification. A tier can set it to `false`, and deployed tiers log a warning at every boot while it is. The check is also skipped while the `emailVerification` feature flag is off, as applicants cannot verify then.
 
 #### Contract test: every journey route is accepted by POST /register
 

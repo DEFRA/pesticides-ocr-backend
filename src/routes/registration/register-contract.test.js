@@ -34,19 +34,28 @@ const examples = readdirSync(EXAMPLES_DIR)
   ])
 
 // Checks the schema accepts each route's answers. The email verification
-// gate doesn't depend on the route, and is off by default here; it has its
+// gate doesn't depend on the route, so it is turned off here; it has its
 // own tests in registration-email-verification.test.js.
 describe('POST /register accepts every journey route (contract)', () => {
   let server
+  let config
+  let originalGate
 
   beforeAll(async () => {
     // Imported here so config reads the in-memory MONGO_URI.
-    const { createServer } = await import('#/server.js')
+    const [{ createServer }, configModule] = await Promise.all([
+      import('#/server.js'),
+      import('#/config.js')
+    ])
+    config = configModule.config
+    originalGate = config.get('emailVerification.requiredForRegistration')
+    config.set('emailVerification.requiredForRegistration', false)
     server = await createServer()
     await server.initialize()
   })
 
   afterAll(async () => {
+    config.set('emailVerification.requiredForRegistration', originalGate)
     await server.stop({ timeout: 1000 })
   })
 
