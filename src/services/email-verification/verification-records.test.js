@@ -675,14 +675,33 @@ describe('#consumeRecentVerification and #releaseConsumedVerification', () => {
   })
 
   test('releasing cannot reopen a verification a later request spent', async () => {
-    const _id = await insertVerified()
+    await insertVerified()
     const spent = await consumeRecentVerification(db, query)
 
     await releaseConsumedVerification(db, {
-      _id,
+      ...spent,
       consumedAt: new Date(spent.consumedAt.getTime() - 1)
     })
 
     expect(await consumeRecentVerification(db, query)).toBeNull()
+  })
+
+  test('spends every unused verification of the journey, so none can register again', async () => {
+    await insertVerified({ createdAt: NOW })
+    await insertVerified({ createdAt: LATER })
+
+    expect(await consumeRecentVerification(db, query)).not.toBeNull()
+    expect(await consumeRecentVerification(db, query)).toBeNull()
+    expect(await findRecentVerification(db, query)).toBeNull()
+  })
+
+  test('releasing restores every verification the attempt spent', async () => {
+    await insertVerified({ createdAt: NOW })
+    await insertVerified({ createdAt: LATER })
+    const spent = await consumeRecentVerification(db, query)
+
+    await releaseConsumedVerification(db, spent)
+
+    expect(await records.countDocuments({ consumedAt: null })).toBe(2)
   })
 })
