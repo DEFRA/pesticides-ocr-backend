@@ -8,6 +8,7 @@ export const VALIDATION_ERROR = 'VALIDATION_ERROR'
 export const RATE_LIMITED = 'RATE_LIMITED'
 export const RESEND_COOLDOWN = 'RESEND_COOLDOWN'
 export const EMAIL_SEND_FAILED = 'EMAIL_SEND_FAILED'
+export const ADDRESS_SEARCH_FAILED = 'ADDRESS_SEARCH_FAILED'
 // Magic-link outcomes (POST /email-verifications/verify). A malformed token and
 // an unknown one share TOKEN_INVALID: the applicant can't act differently.
 export const TOKEN_INVALID = 'TOKEN_INVALID'

@@ -125,6 +125,7 @@ git config --global core.autocrlf false
 | `/email-verifications`         | POST      | Email a magic link to confirm the applicant's address (see [POST /email-verifications](#post-email-verifications))                                                         |
 | `/email-verifications/verify`  | POST      | Use up a magic link, confirming the address, and optionally authorise access to one registration (see [POST /email-verifications/verify](#post-email-verificationsverify)) |
 | `/email-verifications/current` | GET       | The journey's latest link: none, pending, expired or verified (see [GET /email-verifications/current](#get-email-verificationscurrent))                                    |
+| `/addresses`                   | GET       | Addresses for a postcode, from the address service (see [GET /addresses](#get-addresses))                                                                                  |
 | `/feature-flags`               | GET       | The resolved feature flags, for the frontend to gate its pages (see [Feature flags](#feature-flags))                                                                       |
 
 ### POST /register
@@ -528,6 +529,33 @@ Public, needs `x-journey-token`. The state of the journey's latest link, so the 
 
 Errors: `401 JOURNEY_TOKEN_INVALID`, or `503 SERVICE_NOT_CONFIGURED` without `JOURNEY_TOKEN_SECRET`.
 
+### GET /addresses
+
+Public, needs `x-journey-token`. Finds the addresses for a postcode through the address service on APIM, for the frontend's postcode search. Query: `postcode` (a UK postcode, required) and `building` (a building name or number, optional, up to 100 characters).
+
+**Response (200):**
+
+```json
+{
+  "addresses": [
+    {
+      "addressLine1": "1 Example Street",
+      "addressTown": "Exampletown",
+      "addressPostcode": "AA1 1AA",
+      "addressRegion": "england"
+    }
+  ]
+}
+```
+
+Each address has the fields POST /register takes for an address: `addressLine1`, `addressLine2` (optional), `addressTown`, `addressCounty` (optional), `addressPostcode` and `addressRegion`. The same search must always return the addresses in the same order, because the frontend's select page uses their positions.
+
+The address service's search operation isn't known yet, so for now the route gets an address service access token (logging "Address service token obtained" with the token's audience and client id when a new one is issued) and returns no addresses.
+
+Errors: `400 VALIDATION_ERROR`, `401 JOURNEY_TOKEN_INVALID`, `503 SERVICE_NOT_CONFIGURED` without `JOURNEY_TOKEN_SECRET`, or `502 ADDRESS_SEARCH_FAILED` when the address service or its token can't be reached. The frontend shows no addresses and offers manual entry for any error.
+
+The access token comes from AWS STS `GetWebIdentityToken` as the service's IAM role, exchanged with Entra for a token for the address service (workload identity federation), so it only works on CDP. It needs `ADDRESS_SERVICE_BASE_URL`, `ADDRESS_SERVICE_TENANT_ID`, `ADDRESS_SERVICE_CLIENT_ID` and `ADDRESS_SERVICE_SCOPE`.
+
 ### Email verification audit and monitoring
 
 Each step is written to the CDP audit stream through `@defra/cdp-auditing`. Every event has `event`, the `journeyId` when there is one, and `emailHash` (an HMAC of the address under `EMAIL_VERIFICATION_HASH_SECRET`) when an address is involved. No event, metric or log line holds a token, token hash, link or address. In production the `x-journey-token` header is removed from request logs. Request bodies aren't logged, and no endpoint takes the token or address in its URL.
@@ -719,19 +747,20 @@ Feature flags let unfinished or staged features ship turned off and be switched 
 
 Every feature of the service sits behind a flag, and every flag defaults to off (on `dev` and locally, all are on; see below):
 
-| Flag                   | Backend routes                                                                                                | Frontend pages                                                 |
-| :--------------------- | :------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------- |
-| `adminDashboard`       | none                                                                                                          | `/dashboard`                                                   |
-| `emailVerification`    | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                             |
-| `feedback`             | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them          |
-| `journeyMetricsEvents` | `POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`                                          | none; `/start` and `/not-eligible` skip their beacons when off |
-| `registerExport`       | `GET /export`                                                                                                 | `/search/export`, and its link                                 |
-| `registerSearch`       | `GET /search`, `GET /registrations/{reference}` (also served by `registrationUpdate`)                         | `/search`, and its dashboard link                              |
-| `registrationDelete`   | `DELETE /registrations/{reference}`                                                                           | none yet                                                       |
-| `registrationHistory`  | `GET /registrations/{reference}/history`                                                                      | none yet                                                       |
-| `registrationJourney`  | `POST /register`                                                                                              | `/start` to `/check-answers`, `/confirmation`, `/not-eligible` |
-| `registrationUpdate`   | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                  |
-| `serviceMetrics`       | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                   |
+| Flag                   | Backend routes                                                                                                | Frontend pages                                                                           |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------- |
+| `addressService`       | `GET /addresses`                                                                                              | the postcode search for the business and storage addresses (finds no addresses when off) |
+| `adminDashboard`       | none                                                                                                          | `/dashboard`                                                                             |
+| `emailVerification`    | `POST /email-verifications`, `POST /email-verifications/verify`, `GET /email-verifications/current`           | `/verify-email` (skipped when off)                                                       |
+| `feedback`             | `POST /metrics/feedback-starts`, `POST /metrics/feedback-returns`                                             | `/feedback`, `/feedback/thank-you`, and links to them                                    |
+| `journeyMetricsEvents` | `POST /metrics/journey-starts`, `POST /metrics/journey-not-eligible`                                          | none; `/start` and `/not-eligible` skip their beacons when off                           |
+| `registerExport`       | `GET /export`                                                                                                 | `/search/export`, and its link                                                           |
+| `registerSearch`       | `GET /search`, `GET /registrations/{reference}` (also served by `registrationUpdate`)                         | `/search`, and its dashboard link                                                        |
+| `registrationDelete`   | `DELETE /registrations/{reference}`                                                                           | none yet                                                                                 |
+| `registrationHistory`  | `GET /registrations/{reference}/history`                                                                      | none yet                                                                                 |
+| `registrationJourney`  | `POST /register`                                                                                              | `/start` to `/check-answers`, `/confirmation`, `/not-eligible`                           |
+| `registrationUpdate`   | `PATCH /registrations/{reference}`, `GET /registrations/{reference}` (also served by `registerSearch`)        | `/update`, and the start page's update option                                            |
+| `serviceMetrics`       | `GET /metrics/registrations`, `/metrics/journey-starts`, `/metrics/journey-not-eligible`, `/metrics/journeys` | `/dashboard/metrics`, and its dashboard link                                             |
 
 **Dependent flags.** The applicant update journey needs both `registrationUpdate` and `emailVerification`: applicants get access to their registration only by verifying their email (`POST /email-verifications/verify`). With `registrationUpdate` on and `emailVerification` off, only case officers can update registrations, and the backend logs a warning at start-up. Turn the two on together.
 

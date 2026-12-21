@@ -164,6 +164,12 @@ export const config = convict({
     default: null,
     env: 'HTTP_PROXY'
   },
+  awsRegion: {
+    doc: 'Region for AWS SDK clients',
+    format: String,
+    default: 'eu-west-2',
+    env: 'AWS_REGION'
+  },
   tracing: {
     header: {
       doc: 'CDP tracing header name',
@@ -337,6 +343,32 @@ export const config = convict({
         default: '',
         env: 'ENTRA_REQUIRED_SCOPE'
       }
+    }
+  },
+  addressService: {
+    baseUrl: {
+      doc: 'Address service base URL on APIM, including the version path segment. Empty = the address service is not configured.',
+      format: String,
+      default: '',
+      env: 'ADDRESS_SERVICE_BASE_URL'
+    },
+    tenantId: {
+      doc: 'Entra tenant id the address service access token is requested from',
+      format: String,
+      default: '',
+      env: 'ADDRESS_SERVICE_TENANT_ID'
+    },
+    clientId: {
+      doc: "Entra client id (the shared APIM client app) that trusts this service's AWS role through a federated credential",
+      format: String,
+      default: '',
+      env: 'ADDRESS_SERVICE_CLIENT_ID'
+    },
+    scope: {
+      doc: 'Scope requested for the address service, e.g. api://<api-app-id>/.default',
+      format: String,
+      default: '',
+      env: 'ADDRESS_SERVICE_SCOPE'
     }
   },
   googleAnalytics: {
