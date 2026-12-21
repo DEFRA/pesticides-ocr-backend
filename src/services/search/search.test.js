@@ -70,7 +70,7 @@ describe('#resolveQuery', () => {
     configValues['export.maxRows'] = 25
     const registrations = { search: vi.fn().mockResolvedValue([]) }
 
-    await resolveQuery(registrations, { q: 'Farm' })
+    await resolveQuery(registrations, { q: 'Farm' }, { scope: {} })
 
     expect(registrations.search).toHaveBeenCalledWith(
       expect.anything(),
@@ -80,13 +80,33 @@ describe('#resolveQuery', () => {
 
   test('Should read a single reference through the repository', async () => {
     configValues.referencePrefix = 'PPP'
-    const registrations = { findByReference: vi.fn().mockResolvedValue(null) }
+    const registrations = { search: vi.fn().mockResolvedValue([]) }
 
     expect(
-      await resolveQuery(registrations, { reference: 'PPP-A1B-2C3' })
+      await resolveQuery(
+        registrations,
+        { reference: 'PPP-A1B-2C3' },
+        { scope: {} }
+      )
     ).toEqual({
       single: null
     })
-    expect(registrations.findByReference).toHaveBeenCalledWith('PPP-A1B-2C3')
+    expect(registrations.search).toHaveBeenCalledWith(
+      { reference: 'PPP-A1B-2C3' },
+      { limit: 1 }
+    )
+  })
+
+  test("Should only find a single reference inside the caller's record scope", async () => {
+    configValues.referencePrefix = 'PPP'
+    const scope = { 'address.region': 'wales' }
+    const registrations = { search: vi.fn().mockResolvedValue([]) }
+
+    await resolveQuery(registrations, { reference: 'PPP-A1B-2C3' }, { scope })
+
+    expect(registrations.search).toHaveBeenCalledWith(
+      { $and: [scope, { reference: 'PPP-A1B-2C3' }] },
+      { limit: 1 }
+    )
   })
 })

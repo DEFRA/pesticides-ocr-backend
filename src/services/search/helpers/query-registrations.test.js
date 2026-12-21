@@ -10,7 +10,7 @@ describe('#queryRegistrations', () => {
   })
 
   test('searches newest first with the given limit', async () => {
-    await queryRegistrations(registrations, { query: '', limit: 5 })
+    await queryRegistrations(registrations, { query: '', limit: 5, scope: {} })
 
     expect(registrations.search).toHaveBeenCalledWith(
       {},
@@ -21,14 +21,19 @@ describe('#queryRegistrations', () => {
   test('returns the stored registrations unchanged, leaving presentation to the caller', async () => {
     const result = await queryRegistrations(registrations, {
       query: '',
-      limit: 5
+      limit: 5,
+      scope: {}
     })
 
     expect(result).toEqual([storedDoc])
   })
 
   test('passes the built search filter for a non-blank query', async () => {
-    await queryRegistrations(registrations, { query: 'green', limit: 5 })
+    await queryRegistrations(registrations, {
+      query: 'green',
+      limit: 5,
+      scope: {}
+    })
 
     expect(registrations.search).toHaveBeenCalledWith(
       buildSearchFilter('green'),
@@ -37,11 +42,33 @@ describe('#queryRegistrations', () => {
   })
 
   test('passes a missing limit on, so the repository rejects an uncapped read', async () => {
-    await queryRegistrations(registrations, { query: '' })
+    await queryRegistrations(registrations, { query: '', scope: {} })
 
     expect(registrations.search).toHaveBeenCalledWith(
       {},
       expect.objectContaining({ limit: undefined })
     )
+  })
+
+  test("narrows the search to the caller's record scope", async () => {
+    const scope = { 'address.region': 'wales' }
+
+    await queryRegistrations(registrations, {
+      query: 'green',
+      limit: 5,
+      scope
+    })
+
+    expect(registrations.search).toHaveBeenCalledWith(
+      { $and: [scope, buildSearchFilter('green')] },
+      expect.objectContaining({ limit: 5 })
+    )
+  })
+
+  test('refuses to search without a record scope', () => {
+    expect(() =>
+      queryRegistrations(registrations, { query: '', limit: 5 })
+    ).toThrow()
+    expect(registrations.search).not.toHaveBeenCalled()
   })
 })

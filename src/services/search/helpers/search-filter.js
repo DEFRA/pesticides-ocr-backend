@@ -3,6 +3,7 @@ import {
   WILDCARD,
   collapseWildcards
 } from '#/common/helpers/search-terms.js'
+import { assertObject } from '#/repositories/guards.js'
 
 // Escape a user-supplied string for safe use inside a RegExp (prevents the
 // search term being interpreted as a pattern / ReDoS).
@@ -39,4 +40,9 @@ export function buildCriteriaFilter({ q, ...criteria } = {}) {
   }
 
   return clauses.length > 0 ? { $and: clauses } : {}
+}
+
+export function withScope(scope, filter) {
+  assertObject(scope, 'scope')
+  return Object.keys(scope).length > 0 ? { $and: [scope, filter] } : filter
 }

@@ -1,5 +1,5 @@
 import { config } from '#/config.js'
-import { requireRole, getCaseOfficerRoles } from '#/auth/require-role.js'
+import { ACTION, recordFilter, requireAccess } from '#/auth/access-policy.js'
 import {
   searchQuerySchema,
   failWithBadRequest,
@@ -12,7 +12,7 @@ export const search = [
     method: 'GET',
     path: '/search',
     options: {
-      auth: requireRole(...getCaseOfficerRoles()),
+      auth: requireAccess(ACTION.SEARCH),
       cache: noStoreCache,
       validate: {
         query: searchQuerySchema(config.get('search.maxPageSize')),
@@ -26,7 +26,8 @@ export const search = [
       return h.response(
         await searchRegistrations(request.registrations, criteria, {
           page,
-          pageSize
+          pageSize,
+          scope: recordFilter(request.auth.credentials, ACTION.SEARCH)
         })
       )
     }

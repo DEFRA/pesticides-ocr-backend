@@ -15,7 +15,7 @@ import {
   MAX_REASON_LENGTH
 } from '#/common/constants/history.js'
 import { addSeconds } from '#/common/helpers/time.js'
-import { getCaseOfficerRoles } from '#/auth/require-role.js'
+import { CASE_OFFICER_ROLE } from '#/common/constants/roles.js'
 import { createRegistrationAccessRepository } from '#/repositories/registration-access.js'
 import { issueExternalAccessToken } from '#/services/external-user/access-token.js'
 import { hashLinkToken } from '#/services/email-verification/link-token.js'
@@ -33,7 +33,7 @@ const OFFICER_SUBJECT = 'officer-1'
 // The API runs in mock auth mode under test (ENVIRONMENT defaults to local),
 // so tokens are decoded but not signature-verified.
 function mockOfficerToken() {
-  return new SignJWT({ name: 'Test Officer', roles: getCaseOfficerRoles() })
+  return new SignJWT({ name: 'Test Officer', roles: [CASE_OFFICER_ROLE] })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(OFFICER_SUBJECT)
     .setIssuedAt()
@@ -280,17 +280,30 @@ describe('External user RBAC: end-to-end flow', () => {
     expect(response.statusCode).toBe(401)
   })
 
-  test('an external-user token cannot reach internal-only routes', async () => {
-    const reference = await submitRegistration()
-    const accessToken = await verifyForReference(reference)
+  test.each([
+    ['GET', (reference) => `/search?reference=${reference}`],
+    ['GET', (reference) => `/export?reference=${reference}`],
+    ['GET', (reference) => `/registrations/${reference}/history`],
+    ['DELETE', (reference) => `/registrations/${reference}`],
+    ['GET', () => '/metrics/journeys'],
+    ['GET', () => '/whoami']
+  ])(
+    'an external-user token cannot reach the staff route %s %s',
+    async (method, url) => {
+      const reference = await submitRegistration()
+      const accessToken = await verifyForReference(reference)
 
-    const response = await server.inject({
-      method: 'GET',
-      url: '/search?reference=' + reference,
-      headers: { authorization: `Bearer ${accessToken}` }
-    })
-    expect([401, 403, 404]).toContain(response.statusCode)
-  })
+      const response = await server.inject({
+        method,
+        url: url(reference),
+        headers: { authorization: `Bearer ${accessToken}` }
+      })
+      expect([401, 403]).toContain(response.statusCode)
+      expect(
+        await registrations.findOne({ reference, isDeleted: { $ne: true } })
+      ).toMatchObject({ reference })
+    }
+  )
 
   // AC6 (completion ticket, default decision): changing the contact email
   // revokes every existing grant on the registration, so a token issued

@@ -23,8 +23,8 @@ function extractBearerToken(request) {
 // same shape entra-bearer produces (identityType, subject, roles, scope) plus
 // the one extra field this strategy's credentials carry: registrationReference,
 // the single record the token is scoped to. `scope` drives Hapi's route-level
-// role check (requireExternalUser); registrationReference is read by
-// requireOwnRegistration for the record-level check — role alone is never
+// role check (requireAccess); registrationReference is read by
+// ownsRegistration for the record-level check — role alone is never
 // enough for this population.
 function toCredentials(payload) {
   const roles = Array.isArray(payload.roles) ? payload.roles : []
