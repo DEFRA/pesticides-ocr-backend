@@ -48,6 +48,14 @@ describe('getFromAddressService', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  test('keeps the base URL path when it has no trailing slash', async () => {
+    config.set('addressService.baseUrl', BASE_URL.slice(0, -1))
+
+    await getFromAddressService('addresses')
+
+    expect(fetch.mock.calls[0][0].href).toBe(`${BASE_URL}addresses`)
+  })
+
   test('sends a GET for the path under the base URL with the bearer token', async () => {
     const body = await getFromAddressService('/addresses', {
       postcode: 'AA1 1AA'

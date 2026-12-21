@@ -10,7 +10,7 @@ const AWS_TOKEN_SIGNING_ALGORITHM = 'RS256'
 const CLIENT_ASSERTION_TYPE =
   'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'
 const TIMEOUT_MS = 5000
-const EXPIRY_MARGIN_MS = 5 * 60 * 1000
+const EXPIRY_MARGIN_MS = 300_000
 const MILLISECONDS_PER_SECOND = 1000
 
 const logger = createLogger()
@@ -86,7 +86,7 @@ async function requestEntraToken() {
     typeof body.access_token !== 'string' ||
     typeof body.expires_in !== 'number'
   ) {
-    throw new Error(
+    throw new TypeError(
       'Entra token response is missing access_token or expires_in'
     )
   }

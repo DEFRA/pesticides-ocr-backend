@@ -16,9 +16,8 @@ function buildUrl(path, searchParams) {
       'Address service is not configured: set ADDRESS_SERVICE_BASE_URL'
     )
   }
-  const url = new URL(
-    `${baseUrl.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`
-  )
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
+  const url = new URL(path.replace(/^\/+/, ''), base)
   for (const [name, value] of Object.entries(searchParams)) {
     url.searchParams.set(name, value)
   }
