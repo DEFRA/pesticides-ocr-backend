@@ -1,7 +1,7 @@
 import { config } from '#/config.js'
 import { UNVERSIONED } from '#/common/constants/history.js'
 import { queryRegistrations } from './helpers/query-registrations.js'
-import { buildCriteriaFilter } from './helpers/search-filter.js'
+import { buildCriteriaFilter, withScope } from './helpers/search-filter.js'
 
 const searchSort = { submittedAt: -1, reference: 1 }
 
@@ -20,9 +20,9 @@ const registerProjection = {
 export async function searchRegistrations(
   registrations,
   criteria,
-  { page, pageSize }
+  { page, pageSize, scope }
 ) {
-  const filter = buildCriteriaFilter(criteria)
+  const filter = withScope(scope, buildCriteriaFilter(criteria))
   const [records, total] = await Promise.all([
     registrations.search(filter, {
       sort: searchSort,
@@ -66,11 +66,11 @@ function validateReferenceNumber(referenceNumber) {
 export async function resolveQuery(
   registrations,
   { reference, q } = {},
-  { limit = config.get('export.maxRows') } = {}
+  { limit = config.get('export.maxRows'), scope } = {}
 ) {
   if (reference === undefined) {
     return {
-      list: await queryRegistrations(registrations, { query: q, limit })
+      list: await queryRegistrations(registrations, { query: q, limit, scope })
     }
   }
 
@@ -78,7 +78,11 @@ export async function resolveQuery(
     return { invalidReference: true }
   }
 
-  return { single: await registrations.findByReference(reference) }
+  const [single = null] = await registrations.search(
+    withScope(scope, { reference }),
+    { limit: 1 }
+  )
+  return { single }
 }
 
 export { validateReferenceNumber }

@@ -2,7 +2,7 @@ import { describe, test, expect, afterEach } from 'vitest'
 import Hapi from '@hapi/hapi'
 
 import { auth } from '#/auth/auth.js'
-import { requireRole } from '#/auth/require-role.js'
+import { ACTION, requireAccess } from '#/auth/access-policy.js'
 import { featureFlags } from '#/plugins/feature-flags.js'
 import { getFeatureFlags } from '#/routes/feature-flags/feature-flags.js'
 
@@ -47,7 +47,7 @@ describe('feature-flags plugin', () => {
     server = await createTestServer({ newThing: false }, [
       {
         ...gatedRoute,
-        options: { ...gatedRoute.options, auth: requireRole('case_officer') }
+        options: { ...gatedRoute.options, auth: requireAccess(ACTION.SEARCH) }
       }
     ])
     const { statusCode } = await server.inject('/gated')

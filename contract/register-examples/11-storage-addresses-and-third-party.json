@@ -1,0 +1,50 @@
+{
+  "description": "Stores PPPs at its main address, two other addresses and with a third party",
+  "submission": {
+    "primaryContact": {
+      "contactName": "Jo Bloggs",
+      "contactJobTitle": "Farm manager",
+      "contactTelephone": "01234 567890",
+      "contactEmail": "jo@example.com"
+    },
+    "businessName": "Pesticides Ltd",
+    "address": {
+      "addressLine1": "Lower Meadow Barn",
+      "addressLine2": "",
+      "addressTown": "Leeds",
+      "addressPostcode": "LS1 1AA",
+      "addressRegion": "england"
+    },
+    "businessActivities": ["using"],
+    "usingPPPs": {
+      "whoApplies": "self",
+      "professionalSectors": ["forestry"],
+      "storing": ["own", "third-party"],
+      "storageLocation": ["main-address", "another-address"],
+      "ownStorageAddresses": [
+        {
+          "addressLine1": "1 Store Road",
+          "addressLine2": "",
+          "addressTown": "York",
+          "addressPostcode": "YO1 7HH",
+          "addressRegion": "england"
+        },
+        {
+          "addressLine1": "2 Mill Lane",
+          "addressLine2": "Unit 4",
+          "addressTown": "Perth",
+          "addressPostcode": "PH1 5AA",
+          "addressRegion": "scotland"
+        }
+      ],
+      "storageContact": {
+        "contactName": "Sam Store",
+        "contactJobTitle": "",
+        "contactTelephone": "07700 900000",
+        "contactEmail": "sam@storage.example.com",
+        "businessName": "Storage Co"
+      },
+      "quantity": "60-149"
+    }
+  }
+}

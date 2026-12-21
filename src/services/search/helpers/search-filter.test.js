@@ -1,4 +1,8 @@
-import { buildCriteriaFilter, buildSearchFilter } from './search-filter.js'
+import {
+  buildCriteriaFilter,
+  buildSearchFilter,
+  withScope
+} from './search-filter.js'
 
 const storedFields = [
   'reference',
@@ -92,5 +96,24 @@ describe('buildCriteriaFilter', () => {
       .businessName
     expect(pattern.test('a.b(c')).toBe(true)
     expect(pattern.test('aXb(c')).toBe(false)
+  })
+})
+
+describe('#withScope', () => {
+  const filter = { businessName: 'Green Farm' }
+
+  test('leaves the filter alone for an all-records scope', () => {
+    expect(withScope({}, filter)).toBe(filter)
+  })
+
+  test('requires both the scope and the filter to match', () => {
+    const scope = { 'address.region': 'wales' }
+
+    expect(withScope(scope, filter)).toEqual({ $and: [scope, filter] })
+  })
+
+  test('refuses a missing scope, so a query can never skip it', () => {
+    expect(() => withScope(undefined, filter)).toThrow()
+    expect(() => withScope(null, filter)).toThrow()
   })
 })

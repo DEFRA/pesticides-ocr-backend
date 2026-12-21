@@ -196,12 +196,13 @@ const includes = (...values) =>
 const askedWhen = (key, is, answer) =>
   answer.when(key, { is, then: Joi.required(), otherwise: Joi.forbidden() })
 
-const amenityOnly = includes(PROFESSIONAL_SECTOR.AMENITY).custom(
-  (sectors, helpers) =>
-    sectors.includes(PROFESSIONAL_SECTOR.AGRICULTURE) ||
-    sectors.includes(PROFESSIONAL_SECTOR.HORTICULTURE)
-      ? helpers.error('any.invalid')
-      : sectors
+// The journey asks for assurance schemes only after the agricultural or
+// horticultural sub-sectors, and sends them (possibly empty) whenever it does.
+// For every other combination of sectors it never sends them.
+const memberSchemesSchema = askedWhen(
+  'professionalSectors',
+  includes(PROFESSIONAL_SECTOR.AGRICULTURE, PROFESSIONAL_SECTOR.HORTICULTURE),
+  codesWithOther(MEMBER_SCHEMES)
 )
 
 const SELECT_STORING_MESSAGE = 'Select where the products are stored'
@@ -246,11 +247,7 @@ const usingPPPsSchema = Joi.object({
     includes(PROFESSIONAL_SECTOR.HORTICULTURE),
     codesWithOther(HORTI_SUBSECTORS).min(1)
   ),
-  memberSchemes: codesWithOther(MEMBER_SCHEMES).when('professionalSectors', {
-    is: amenityOnly,
-    then: Joi.forbidden(),
-    otherwise: Joi.required()
-  }),
+  memberSchemes: memberSchemesSchema,
   storing: Joi.array()
     .items(Joi.string().valid(...STORING_VALUES))
     .min(1)

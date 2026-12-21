@@ -68,7 +68,41 @@ describe('GET /whoami (protected, mock mode)', () => {
     expect(result).toEqual({
       subject: 'officer-1',
       name: 'Case Officer',
-      roles: ['case_officer']
+      roles: ['case_officer'],
+      actions: [
+        'registration:read',
+        'registration:update',
+        'registration:delete',
+        'registration:search',
+        'registration:export',
+        'registration:history',
+        'metrics:read'
+      ]
     })
+  })
+
+  test('ignores roles not in the policy, and refuses a token with only those', async () => {
+    const token = await mockToken({
+      sub: 'officer-2',
+      name: 'Case Officer',
+      roles: ['case_officer', 'not_a_policy_role']
+    })
+    const unknownOnly = await mockToken({
+      sub: 'officer-3',
+      name: 'Someone',
+      roles: ['not_a_policy_role']
+    })
+    const known = await server.inject({
+      method: 'GET',
+      url: '/whoami',
+      headers: { authorization: `Bearer ${token}` }
+    })
+    const unknown = await server.inject({
+      method: 'GET',
+      url: '/whoami',
+      headers: { authorization: `Bearer ${unknownOnly}` }
+    })
+    expect(known.result.actions).toHaveLength(7)
+    expect(unknown.statusCode).toBe(403)
   })
 })
