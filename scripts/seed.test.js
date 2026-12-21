@@ -109,17 +109,16 @@ describe('buildRecord', () => {
     }
   })
 
-  test('leaves out member schemes only for amenity without agriculture or horticulture', () => {
+  test('gives member schemes only for agriculture or horticulture', () => {
     for (const {
       professionalSectors: sectors,
       memberSchemes
     } of usingAnswers) {
-      const amenityOnly =
-        sectors.includes(PROFESSIONAL_SECTOR.AMENITY) &&
-        !sectors.includes(PROFESSIONAL_SECTOR.AGRICULTURE) &&
-        !sectors.includes(PROFESSIONAL_SECTOR.HORTICULTURE)
+      const asked =
+        sectors.includes(PROFESSIONAL_SECTOR.AGRICULTURE) ||
+        sectors.includes(PROFESSIONAL_SECTOR.HORTICULTURE)
 
-      expect(memberSchemes === undefined).toBe(amenityOnly)
+      expect(memberSchemes !== undefined).toBe(asked)
     }
   })
 
