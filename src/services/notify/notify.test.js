@@ -6,22 +6,26 @@ import {
   emailArgs
 } from './notify.fixtures.js'
 
-const { mockSendEmail, mockLogger, configValues } = vi.hoisted(() => ({
-  mockSendEmail: vi.fn(),
-  mockLogger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
-  configValues: {
-    notify: {
-      keyMode: 'test',
-      apiKey: 'TEST-KEY',
-      templates: { submissionConfirmation: 'test-template-id' }
+const { mockSendEmail, mockSetProxy, mockLogger, configValues } = vi.hoisted(
+  () => ({
+    mockSendEmail: vi.fn(),
+    mockSetProxy: vi.fn(),
+    mockLogger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
+    configValues: {
+      httpProxy: '',
+      notify: {
+        keyMode: 'test',
+        apiKey: 'TEST-KEY',
+        templates: { submissionConfirmation: 'test-template-id' }
+      }
     }
-  }
-}))
+  })
+)
 
 vi.mock('notifications-node-client', () => {
   return {
     NotifyClient: vi.fn(function () {
-      return { sendEmail: mockSendEmail }
+      return { sendEmail: mockSendEmail, setProxy: mockSetProxy }
     })
   }
 })
@@ -48,6 +52,8 @@ let NotifySendError
 
 beforeEach(async () => {
   vi.resetModules()
+  mockSetProxy.mockClear()
+  configValues.httpProxy = ''
   configValues.notify.apiKey = 'TEST-KEY'
   configValues.notify.templates.submissionConfirmation = 'test-template-id'
   ;({ sendEmail, NotifySendError } =
@@ -79,6 +85,25 @@ describe('success', () => {
     )
     expect(loggedText()).not.toContain(EMAIL_ADDRESS)
     expect(loggedText()).not.toContain(PERSONALISATION.submissionId)
+  })
+})
+
+describe('proxy', () => {
+  test('turns off the Notify client’s own proxying when a proxy is configured', async () => {
+    configValues.httpProxy = 'http://proxy.example:3128'
+    mockSendEmail.mockResolvedValue(successfulSendEmailMock)
+
+    await sendEmail(...emailArgs())
+
+    expect(mockSetProxy).toHaveBeenCalledWith(false)
+  })
+
+  test('leaves the client alone when no proxy is configured', async () => {
+    mockSendEmail.mockResolvedValue(successfulSendEmailMock)
+
+    await sendEmail(...emailArgs())
+
+    expect(mockSetProxy).not.toHaveBeenCalled()
   })
 })
 
