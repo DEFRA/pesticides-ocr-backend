@@ -28,6 +28,15 @@ function getClient() {
 
     logger.info(describeApiKey(notifyConfig.apiKey), 'Notify client created')
     client = new NotifyClient(notifyConfig.apiKey)
+
+    // In CDP the only way out is the proxy. setupProxy() routes https traffic
+    // through it with global-agent, but axios (used by the Notify client) also
+    // reads the proxy env vars itself and sends TLS straight to the proxy,
+    // which fails with EPROTO. `false` turns axios's own proxying off so
+    // global-agent's tunnel is the only one in play.
+    if (config.get('httpProxy')) {
+      client.setProxy(false)
+    }
   }
 
   return client
