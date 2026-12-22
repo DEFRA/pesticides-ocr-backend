@@ -316,6 +316,14 @@ export const emailVerifications = [
         )
       } catch (error) {
         if (error instanceof NotifySendError) {
+          logger.error(
+            {
+              notifyStatus: error.status,
+              notifyCode: error.code,
+              notifyErrors: error.errors
+            },
+            `Verification email not sent, returning 502: status=${error.status ?? 'none'} code=${error.code ?? 'none'}`
+          )
           throw withErrorCode(
             Boom.badGateway('The verification email could not be sent'),
             EMAIL_SEND_FAILED
