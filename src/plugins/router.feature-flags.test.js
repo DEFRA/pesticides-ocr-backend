@@ -47,7 +47,8 @@ describe('router with every feature flag off', () => {
     ['POST', '/metrics/feedback-returns'],
     ['POST', '/email-verifications'],
     ['POST', '/email-verifications/verify'],
-    ['GET', '/email-verifications/current']
+    ['GET', '/email-verifications/current'],
+    ['GET', '/addresses']
   ])('%s %s returns 404', async (method, url) => {
     const { statusCode } = await server.inject({ method, url })
     expect(statusCode).toBe(404)

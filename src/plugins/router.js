@@ -13,6 +13,7 @@ import { metricsJourneyNotEligibleEvents } from '#/routes/metrics/journey-not-el
 import { metricsJourneys } from '#/routes/metrics/journeys/index.js'
 import { metricsFeedbackEvents } from '#/routes/metrics/feedback-events.js'
 import { emailVerifications } from '#/routes/email-verification/email-verifications.js'
+import { addresses } from '#/routes/addresses/addresses.js'
 import { getFeatureFlags } from '#/routes/feature-flags/feature-flags.js'
 import { FEATURE_FLAGS } from '#/feature-flags/definitions.js'
 import { withFeatureFlag } from '#/feature-flags/with-feature-flag.js'
@@ -79,6 +80,7 @@ export const router = {
               emailVerifications
             )
           )
+          .concat(withFeatureFlag(FEATURE_FLAGS.ADDRESS_SERVICE, addresses))
           .concat([getFeatureFlags])
       )
     }
