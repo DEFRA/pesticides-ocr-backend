@@ -803,18 +803,22 @@ Routes without `options.auth` (e.g. `/health`) stay open. A request with no/inva
 
 `POLICY` in [`src/auth/access-policy.js`](./src/auth/access-policy.js) is the single place access is decided, and denies anything it doesn't list. Each role names the sign-in it comes from, the actions it may perform and which records it may see:
 
-| Role            | Sign-in                            | Actions                                    | Records                |
-| --------------- | ---------------------------------- | ------------------------------------------ | ---------------------- |
-| `case_officer`  | Entra (`entra-bearer`)             | all                                        | all                    |
-| `external_user` | Email verified (`external-bearer`) | `registration:read`, `registration:update` | their own registration |
+| Role            | Sign-in                            | Actions                                                                                                   | Records                      |
+| --------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `case_officer`  | Entra (`entra-bearer`)             | all                                                                                                       | all                          |
+| `hse_user`      | Entra (`entra-bearer`)             | `registration:read`, `registration:search`, `registration:export`, `registration:history`, `metrics:read` | all                          |
+| `dg_england`    | Entra (`entra-bearer`)             | `registration:read`, `registration:search`, `registration:export`                                         | business address in England  |
+| `dg_scotland`   | Entra (`entra-bearer`)             | `registration:read`, `registration:search`, `registration:export`                                         | business address in Scotland |
+| `dg_wales`      | Entra (`entra-bearer`)             | `registration:read`, `registration:search`, `registration:export`                                         | business address in Wales    |
+| `external_user` | Email verified (`external-bearer`) | `registration:read`, `registration:update`                                                                | their own registration       |
 
 Role names are fixed in the policy and must match the Entra app-role values exactly; the backend no longer reads `ENTRA_CASE_OFFICER_ROLE_VALUES`. A user's access is the union of their roles, and a role only counts when it arrives on its own sign-in (an Entra token carrying `external_user` gets nothing from it).
 
 Every request passes three checks, each failing closed:
 
 1. **Authenticate**: `requireAccess(action)` works out the strategies and the allowed roles from the policy, so Hapi returns `401` without a valid token and `403` without an allowed role.
-2. **Single record**: handlers for one registration (`GET`, `PATCH`, `DELETE` and history) call `authorise(request, { action, reference })`, which passes if any of the caller's roles allows that record. For an applicant this checks the token's reference and the stored grant (active, not expired, not revoked). Any failure is a generic `403`.
-3. **Lists**: `/search` and `/export` add `recordFilter(credentials, action)` to the database query, so records outside the caller's scope never leave the database. A role whose records can't be listed (such as `external_user`) gets a `403`.
+2. **Single record**: handlers for one registration (`GET`, `PATCH`, `DELETE` and history) call `authorise(request, { action, reference })`, which passes if any of the caller's roles allows that record. For an applicant this checks the token's reference and the stored grant (active, not expired, not revoked). For a DG role it checks the registration's `address.addressRegion` is one of the role's countries. Any failure is a generic `403`.
+3. **Lists**: `/search` and `/export` add `recordFilter(credentials, action)` to the database query, so records outside the caller's scope never leave the database. A DG role only sees registrations whose `address.addressRegion` is its country, and a user with several DG roles sees all of their countries. A role whose records can't be listed (such as `external_user`) gets a `403`.
 
 The policy is checked when the service starts, and it refuses to start if an applicant role holds a staff-only action, or a role limited to some records holds `registration:history` or `metrics:read` (both span records, so they can't be limited). `GET /whoami` returns the caller's allowed `actions`, so the frontend can show only what the user can do.
 

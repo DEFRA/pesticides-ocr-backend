@@ -1,8 +1,16 @@
 import Boom from '@hapi/boom'
 
 import {
+  ADDRESS_REGION,
+  ADDRESS_REGIONS
+} from '#/common/constants/registration-answers.js'
+import {
   CASE_OFFICER_ROLE,
-  EXTERNAL_USER_ROLE
+  DG_ENGLAND_ROLE,
+  DG_SCOTLAND_ROLE,
+  DG_WALES_ROLE,
+  EXTERNAL_USER_ROLE,
+  HSE_USER_ROLE
 } from '#/common/constants/roles.js'
 import { ownsRegistration } from './require-own-registration.js'
 import {
@@ -28,6 +36,14 @@ export const RECORD_SCOPE = Object.freeze({
   }),
   OWN: Object.freeze({
     allows: (_grant, request, reference) => ownsRegistration(request, reference)
+  }),
+  REGION: Object.freeze({
+    filter: ({ regions }) => ({ 'address.addressRegion': { $in: regions } }),
+    allows: async ({ regions }, request, reference) => {
+      const registration =
+        await request.registrations.findByReference(reference)
+      return regions.includes(registration?.address?.addressRegion)
+    }
   })
 })
 
@@ -40,12 +56,35 @@ const EXTERNAL_ACTIONS = new Set([ACTION.READ, ACTION.UPDATE])
 
 const ALL_RECORDS_ONLY_ACTIONS = new Set([ACTION.HISTORY, ACTION.METRICS])
 
+function dgGrant(region) {
+  return {
+    identity: IDENTITY_TYPE.INTERNAL,
+    actions: [ACTION.READ, ACTION.SEARCH, ACTION.EXPORT],
+    records: RECORD_SCOPE.REGION,
+    regions: [region]
+  }
+}
+
 export const POLICY = Object.freeze({
   [CASE_OFFICER_ROLE]: {
     identity: IDENTITY_TYPE.INTERNAL,
     actions: Object.values(ACTION),
     records: RECORD_SCOPE.ALL
   },
+  [HSE_USER_ROLE]: {
+    identity: IDENTITY_TYPE.INTERNAL,
+    actions: [
+      ACTION.READ,
+      ACTION.SEARCH,
+      ACTION.EXPORT,
+      ACTION.HISTORY,
+      ACTION.METRICS
+    ],
+    records: RECORD_SCOPE.ALL
+  },
+  [DG_ENGLAND_ROLE]: dgGrant(ADDRESS_REGION.ENGLAND),
+  [DG_SCOTLAND_ROLE]: dgGrant(ADDRESS_REGION.SCOTLAND),
+  [DG_WALES_ROLE]: dgGrant(ADDRESS_REGION.WALES),
   [EXTERNAL_USER_ROLE]: {
     identity: IDENTITY_TYPE.EXTERNAL,
     actions: [ACTION.READ, ACTION.UPDATE],
@@ -65,6 +104,16 @@ function assertAction(role, { identity, records }, action) {
   }
 }
 
+function assertRegions(role, regions) {
+  if (
+    !Array.isArray(regions) ||
+    regions.length === 0 ||
+    !regions.every((region) => ADDRESS_REGIONS.includes(region))
+  ) {
+    throw new Error(`access policy: ${role} has unknown regions`)
+  }
+}
+
 export function assertPolicy(policy) {
   for (const [role, grant] of Object.entries(policy)) {
     if (!Object.hasOwn(STRATEGY_FOR, grant.identity)) {
@@ -72,6 +121,9 @@ export function assertPolicy(policy) {
     }
     if (!Object.values(RECORD_SCOPE).includes(grant.records)) {
       throw new Error(`access policy: ${role} has an unknown record scope`)
+    }
+    if (grant.records === RECORD_SCOPE.REGION) {
+      assertRegions(role, grant.regions)
     }
     for (const action of grant.actions) {
       assertAction(role, grant, action)
