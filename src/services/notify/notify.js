@@ -7,12 +7,26 @@ const logger = createLogger()
 
 let client
 
+// A Notify key looks like `<name>-<uuid>-<uuid>`. Say whether the configured
+// one has that shape, and how long it is, without logging any of it. This shows
+// a truncated key or one pasted with a trailing space or newline.
+const NOTIFY_KEY_PATTERN = /^.+-[\da-f-]{36}-[\da-f-]{36}$/i
+
+function describeApiKey(apiKey) {
+  return {
+    apiKeyLength: apiKey.length,
+    apiKeyHasWhitespace: /\s/.test(apiKey),
+    apiKeyLooksValid: NOTIFY_KEY_PATTERN.test(apiKey)
+  }
+}
+
 function getClient() {
   if (!client) {
     if (!notifyConfig.apiKey) {
       throw new Error('No Notify API key configured')
     }
 
+    logger.info(describeApiKey(notifyConfig.apiKey), 'Notify client created')
     client = new NotifyClient(notifyConfig.apiKey)
   }
 
@@ -46,6 +60,18 @@ function describeFailure(templateName, error) {
   }
 }
 
+// The same details as one line. They are also in the log's fields, but a log
+// pipeline can drop fields, and without them nobody can tell why Notify failed.
+function failureSummary({ templateName, status, code, errors }) {
+  const reasons = errors.map(({ error, message }) => `${error}: ${message}`)
+  return [
+    `template=${templateName}`,
+    `status=${status ?? 'none'}`,
+    `code=${code ?? 'none'}`,
+    `errors=[${reasons.join('; ')}]`
+  ].join(' ')
+}
+
 // Rejects when Notify refuses the email or can't be reached. The email address
 // and personalisation are never logged: the personalisation can hold a magic
 // link.
@@ -66,7 +92,10 @@ async function sendEmail(templateName, emailAddress, personalisation) {
     return response
   } catch (error) {
     const failure = describeFailure(templateName, error)
-    logger.error(failure, 'Notify email failed')
+    logger.error(
+      { ...failure, templateId },
+      `Notify email failed: ${failureSummary(failure)}`
+    )
     throw new NotifySendError(failure)
   }
 }

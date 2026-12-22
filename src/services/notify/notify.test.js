@@ -124,13 +124,54 @@ describe('failure', () => {
       await expect(sendEmail(...emailArgs())).rejects.toThrow()
 
       expect(mockLogger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ templateName: 'submissionConfirmation' }),
-        'Notify email failed'
+        expect.objectContaining({
+          templateName: 'submissionConfirmation',
+          templateId: 'test-template-id'
+        }),
+        expect.stringContaining(
+          'Notify email failed: template=submissionConfirmation'
+        )
       )
       expect(loggedText()).not.toContain(EMAIL_ADDRESS)
       expect(loggedText()).not.toContain(PERSONALISATION.submissionId)
     }
   )
+
+  test('puts the status, code and Notify errors in the log message itself', async () => {
+    mockSendEmail.mockRejectedValue(notifyRejectionMock())
+
+    await expect(sendEmail(...emailArgs())).rejects.toThrow()
+
+    const [, message] = mockLogger.error.mock.calls[0]
+    expect(message).toContain('status=400')
+    expect(message).toContain('code=ERR_BAD_REQUEST')
+    expect(message).toContain('BadRequestError')
+  })
+
+  test('says none for the status and code when Notify is unreachable', async () => {
+    mockSendEmail.mockRejectedValue(networkErrorMock())
+
+    await expect(sendEmail(...emailArgs())).rejects.toThrow()
+
+    const [, message] = mockLogger.error.mock.calls[0]
+    expect(message).toContain('status=none')
+  })
+
+  test('logs the shape of the API key, never the key', async () => {
+    mockSendEmail.mockResolvedValue(successfulSendEmailMock)
+
+    await sendEmail(...emailArgs())
+
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      {
+        apiKeyLength: 'TEST-KEY'.length,
+        apiKeyHasWhitespace: false,
+        apiKeyLooksValid: false
+      },
+      'Notify client created'
+    )
+    expect(loggedText()).not.toContain('TEST-KEY')
+  })
 
   test('does not carry the address or personalisation on the rejection', async () => {
     mockSendEmail.mockRejectedValue(notifyRejectionMock())
