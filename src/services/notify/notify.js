@@ -1,6 +1,8 @@
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
 import { NotifyClient } from 'notifications-node-client'
+import axios from 'axios'
+import { HttpsProxyAgent } from 'https-proxy-agent'
 
 const notifyConfig = config.get('notify')
 const logger = createLogger()
@@ -29,13 +31,18 @@ function getClient() {
     logger.info(describeApiKey(notifyConfig.apiKey), 'Notify client created')
     client = new NotifyClient(notifyConfig.apiKey)
 
-    // In CDP the only way out is the proxy. setupProxy() routes https traffic
-    // through it with global-agent, but axios (used by the Notify client) also
-    // reads the proxy env vars itself and sends TLS straight to the proxy,
-    // which fails with EPROTO. `false` turns axios's own proxying off so
-    // global-agent's tunnel is the only one in play.
-    if (config.get('httpProxy')) {
-      client.setProxy(false)
+    // In CDP the only way out is the proxy. Rather than rely on axios's own
+    // env-var proxying (which sent TLS straight to the proxy and failed with
+    // EPROTO) or on global-agent patching, give the Notify client an axios
+    // instance with an explicit CONNECT tunnel and axios's proxying off.
+    const proxyUrl = config.get('httpProxy')
+    if (proxyUrl) {
+      client.setClient(
+        axios.create({
+          proxy: false,
+          httpsAgent: new HttpsProxyAgent(proxyUrl)
+        })
+      )
     }
   }
 
@@ -65,18 +72,21 @@ function describeFailure(templateName, error) {
     templateName,
     status: error.response?.status,
     code: error.code,
+    // e.g. 'write EPROTO ... wrong version number'. No address or personalisation.
+    reason: error.message,
     errors
   }
 }
 
 // The same details as one line. They are also in the log's fields, but a log
 // pipeline can drop fields, and without them nobody can tell why Notify failed.
-function failureSummary({ templateName, status, code, errors }) {
+function failureSummary({ templateName, status, code, reason, errors }) {
   const reasons = errors.map(({ error, message }) => `${error}: ${message}`)
   return [
     `template=${templateName}`,
     `status=${status ?? 'none'}`,
     `code=${code ?? 'none'}`,
+    `reason=${reason ?? 'none'}`,
     `errors=[${reasons.join('; ')}]`
   ].join(' ')
 }

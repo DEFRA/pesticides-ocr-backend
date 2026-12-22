@@ -6,29 +6,44 @@ import {
   emailArgs
 } from './notify.fixtures.js'
 
-const { mockSendEmail, mockSetProxy, mockLogger, configValues } = vi.hoisted(
-  () => ({
-    mockSendEmail: vi.fn(),
-    mockSetProxy: vi.fn(),
-    mockLogger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
-    configValues: {
-      httpProxy: '',
-      notify: {
-        keyMode: 'test',
-        apiKey: 'TEST-KEY',
-        templates: { submissionConfirmation: 'test-template-id' }
-      }
+const {
+  mockSendEmail,
+  mockSetClient,
+  mockAxiosCreate,
+  mockProxyAgent,
+  mockLogger,
+  configValues
+} = vi.hoisted(() => ({
+  mockSendEmail: vi.fn(),
+  mockSetClient: vi.fn(),
+  mockAxiosCreate: vi.fn(() => ({ isAxiosInstance: true })),
+  mockProxyAgent: vi.fn(),
+  mockLogger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
+  configValues: {
+    httpProxy: '',
+    notify: {
+      keyMode: 'test',
+      apiKey: 'TEST-KEY',
+      templates: { submissionConfirmation: 'test-template-id' }
     }
-  })
-)
+  }
+}))
 
 vi.mock('notifications-node-client', () => {
   return {
     NotifyClient: vi.fn(function () {
-      return { sendEmail: mockSendEmail, setProxy: mockSetProxy }
+      return { sendEmail: mockSendEmail, setClient: mockSetClient }
     })
   }
 })
+
+vi.mock('axios', () => ({ default: { create: mockAxiosCreate } }))
+
+vi.mock('https-proxy-agent', () => ({
+  HttpsProxyAgent: vi.fn(function (url) {
+    mockProxyAgent(url)
+  })
+}))
 
 vi.mock('#/config.js', () => ({
   config: { get: (key) => configValues[key] }
@@ -52,7 +67,9 @@ let NotifySendError
 
 beforeEach(async () => {
   vi.resetModules()
-  mockSetProxy.mockClear()
+  mockSetClient.mockClear()
+  mockAxiosCreate.mockClear()
+  mockProxyAgent.mockClear()
   configValues.httpProxy = ''
   configValues.notify.apiKey = 'TEST-KEY'
   configValues.notify.templates.submissionConfirmation = 'test-template-id'
@@ -89,13 +106,17 @@ describe('success', () => {
 })
 
 describe('proxy', () => {
-  test('turns off the Notify client’s own proxying when a proxy is configured', async () => {
+  test('tunnels through the configured proxy with axios proxying off', async () => {
     configValues.httpProxy = 'http://proxy.example:3128'
     mockSendEmail.mockResolvedValue(successfulSendEmailMock)
 
     await sendEmail(...emailArgs())
 
-    expect(mockSetProxy).toHaveBeenCalledWith(false)
+    expect(mockProxyAgent).toHaveBeenCalledWith('http://proxy.example:3128')
+    expect(mockAxiosCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ proxy: false, httpsAgent: expect.anything() })
+    )
+    expect(mockSetClient).toHaveBeenCalledWith({ isAxiosInstance: true })
   })
 
   test('leaves the client alone when no proxy is configured', async () => {
@@ -103,7 +124,7 @@ describe('proxy', () => {
 
     await sendEmail(...emailArgs())
 
-    expect(mockSetProxy).not.toHaveBeenCalled()
+    expect(mockSetClient).not.toHaveBeenCalled()
   })
 })
 
