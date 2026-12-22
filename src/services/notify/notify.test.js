@@ -129,6 +129,32 @@ describe('proxy', () => {
 })
 
 describe('failure', () => {
+  test('throws when no API key is configured', async () => {
+    configValues.notify.apiKey = ''
+    vi.resetModules()
+    ;({ sendEmail } = await import('#/services/notify/notify.js'))
+
+    await expect(sendEmail(...emailArgs())).rejects.toThrow(
+      'No Notify API key configured'
+    )
+  })
+
+  test('puts the failure reason in the log message, or none when there is no message', async () => {
+    mockSendEmail.mockRejectedValueOnce(new Error('write EPROTO wrong version'))
+    await expect(sendEmail(...emailArgs())).rejects.toThrow()
+    expect(mockLogger.error).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining('reason=write EPROTO wrong version')
+    )
+
+    mockSendEmail.mockRejectedValueOnce({})
+    await expect(sendEmail(...emailArgs())).rejects.toThrow()
+    expect(mockLogger.error).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining('reason=none')
+    )
+  })
+
   test('rejects with the status and errors when Notify refuses the email (400)', async () => {
     mockSendEmail.mockRejectedValue(notifyRejectionMock())
 
