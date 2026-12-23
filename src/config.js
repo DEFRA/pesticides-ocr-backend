@@ -164,6 +164,13 @@ export const config = convict({
     default: null,
     env: 'HTTP_PROXY'
   },
+  tlsEcdhCurve: {
+    doc: 'Colon-separated key-exchange groups for outgoing TLS, e.g. X25519:prime256v1:secp384r1. Leave unset to keep the Node default, which on Node 24 includes a post-quantum group some proxies and servers reject with a handshake failure.',
+    format: String,
+    nullable: true,
+    default: null,
+    env: 'TLS_ECDH_CURVE'
+  },
   tracing: {
     header: {
       doc: 'CDP tracing header name',
