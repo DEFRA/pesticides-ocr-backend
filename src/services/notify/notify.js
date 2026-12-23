@@ -1,6 +1,6 @@
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
-import { NotifyClient } from 'notifications-node-client'
+import { NotifyApiClient } from '#/services/notify/notify-api.js'
 
 const notifyConfig = config.get('notify')
 const logger = createLogger()
@@ -27,9 +27,9 @@ function getClient() {
     }
 
     logger.info(describeApiKey(notifyConfig.apiKey), 'Notify client created')
-    // Plain client: outbound traffic is proxied by setupProxy() (global-agent
-    // and the undici dispatcher), the same as the Air Quality notify service.
-    client = new NotifyClient(notifyConfig.apiKey)
+    // Fetch client: outbound traffic is proxied by setupProxy() (undici dispatcher),
+    // so there is no axios or per-request proxy code here.
+    client = new NotifyApiClient(notifyConfig.apiKey)
   }
 
   return client
