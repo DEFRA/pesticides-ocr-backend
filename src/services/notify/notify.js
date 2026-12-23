@@ -1,8 +1,6 @@
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
 import { NotifyClient } from 'notifications-node-client'
-import axios from 'axios'
-import { HttpsProxyAgent } from 'https-proxy-agent'
 
 const notifyConfig = config.get('notify')
 const logger = createLogger()
@@ -29,21 +27,9 @@ function getClient() {
     }
 
     logger.info(describeApiKey(notifyConfig.apiKey), 'Notify client created')
+    // Plain client: outbound traffic is proxied by setupProxy() (global-agent
+    // and the undici dispatcher), the same as the Air Quality notify service.
     client = new NotifyClient(notifyConfig.apiKey)
-
-    // In CDP the only way out is the proxy. Rather than rely on axios's own
-    // env-var proxying (which sent TLS straight to the proxy and failed with
-    // EPROTO) or on global-agent patching, give the Notify client an axios
-    // instance with an explicit CONNECT tunnel and axios's proxying off.
-    const proxyUrl = config.get('httpProxy')
-    if (proxyUrl) {
-      client.setClient(
-        axios.create({
-          proxy: false,
-          httpsAgent: new HttpsProxyAgent(proxyUrl)
-        })
-      )
-    }
   }
 
   return client
