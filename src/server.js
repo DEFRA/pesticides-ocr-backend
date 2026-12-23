@@ -12,10 +12,12 @@ import { failAction } from '#/common/helpers/fail-action.js'
 import { pulse } from '#/plugins/pulse.js'
 import { requestTracing } from '#/plugins/request-tracing.js'
 import { setupProxy } from '#/common/helpers/proxy/setup-proxy.js'
+import { runNotifyTlsProbe } from '#/common/helpers/proxy/notify-tls-probe.js'
 import { metrics } from '@defra/cdp-metrics'
 
 export async function createServer() {
   setupProxy()
+  runNotifyTlsProbe().catch(() => {})
   const server = Hapi.server({
     host: config.get('host'),
     port: config.get('port'),

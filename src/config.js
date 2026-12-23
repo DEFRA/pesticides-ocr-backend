@@ -171,6 +171,12 @@ export const config = convict({
     default: null,
     env: 'TLS_ECDH_CURVE'
   },
+  notifyTlsProbe: {
+    doc: 'Temporary: at startup, try TLS handshakes with GOV.UK Notify through the proxy and log the results. Sends no email.',
+    format: Boolean,
+    default: false,
+    env: 'NOTIFY_TLS_PROBE'
+  },
   tracing: {
     header: {
       doc: 'CDP tracing header name',
