@@ -3,6 +3,7 @@ import { fetch } from 'undici'
 
 const NOTIFY_API_URL = 'https://api.notifications.service.gov.uk'
 const REQUEST_TIMEOUT_MS = 10_000
+const FIRST_SERVER_ERROR_STATUS = 500
 
 // A Notify key is `<name>-<service id>-<secret>`, the last two being 36-character
 // UUIDs. The service id is the JWT issuer and the secret signs the token.
@@ -41,7 +42,10 @@ function rejection(response, data) {
   return Object.assign(
     new Error(`Request failed with status code ${response.status}`),
     {
-      code: response.status < 500 ? 'ERR_BAD_REQUEST' : 'ERR_BAD_RESPONSE',
+      code:
+        response.status < FIRST_SERVER_ERROR_STATUS
+          ? 'ERR_BAD_REQUEST'
+          : 'ERR_BAD_RESPONSE',
       response: { status: response.status, data }
     }
   )
