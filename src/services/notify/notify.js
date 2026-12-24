@@ -1,6 +1,6 @@
 import { config } from '#/config.js'
 import { createLogger } from '#/common/helpers/logging/logger.js'
-import { NotifyClient } from 'notifications-node-client'
+import { NotifyApiClient } from '#/services/notify/notify-api.js'
 
 const notifyConfig = config.get('notify')
 const logger = createLogger()
@@ -27,16 +27,9 @@ function getClient() {
     }
 
     logger.info(describeApiKey(notifyConfig.apiKey), 'Notify client created')
-    client = new NotifyClient(notifyConfig.apiKey)
-
-    // In CDP the only way out is the proxy. setupProxy() routes https traffic
-    // through it with global-agent, but axios (used by the Notify client) also
-    // reads the proxy env vars itself and sends TLS straight to the proxy,
-    // which fails with EPROTO. `false` turns axios's own proxying off so
-    // global-agent's tunnel is the only one in play.
-    if (config.get('httpProxy')) {
-      client.setProxy(false)
-    }
+    // Fetch client: outbound traffic is proxied by setupProxy() (undici dispatcher),
+    // so there is no axios or per-request proxy code here.
+    client = new NotifyApiClient(notifyConfig.apiKey)
   }
 
   return client
@@ -65,18 +58,21 @@ function describeFailure(templateName, error) {
     templateName,
     status: error.response?.status,
     code: error.code,
+    // e.g. 'write EPROTO ... wrong version number'. No address or personalisation.
+    reason: error.message,
     errors
   }
 }
 
 // The same details as one line. They are also in the log's fields, but a log
 // pipeline can drop fields, and without them nobody can tell why Notify failed.
-function failureSummary({ templateName, status, code, errors }) {
+function failureSummary({ templateName, status, code, reason, errors }) {
   const reasons = errors.map(({ error, message }) => `${error}: ${message}`)
   return [
     `template=${templateName}`,
     `status=${status ?? 'none'}`,
     `code=${code ?? 'none'}`,
+    `reason=${reason ?? 'none'}`,
     `errors=[${reasons.join('; ')}]`
   ].join(' ')
 }

@@ -38,8 +38,8 @@ const { mockSendEmail, testEnv } = vi.hoisted(() => {
   return { mockSendEmail: vi.fn(), testEnv: env }
 })
 
-vi.mock('notifications-node-client', () => ({
-  NotifyClient: vi.fn(function () {
+vi.mock('#/services/notify/notify-api.js', () => ({
+  NotifyApiClient: vi.fn(function () {
     return { sendEmail: mockSendEmail }
   })
 }))

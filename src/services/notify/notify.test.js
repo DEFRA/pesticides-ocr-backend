@@ -6,26 +6,22 @@ import {
   emailArgs
 } from './notify.fixtures.js'
 
-const { mockSendEmail, mockSetProxy, mockLogger, configValues } = vi.hoisted(
-  () => ({
-    mockSendEmail: vi.fn(),
-    mockSetProxy: vi.fn(),
-    mockLogger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
-    configValues: {
-      httpProxy: '',
-      notify: {
-        keyMode: 'test',
-        apiKey: 'TEST-KEY',
-        templates: { submissionConfirmation: 'test-template-id' }
-      }
+const { mockSendEmail, mockLogger, configValues } = vi.hoisted(() => ({
+  mockSendEmail: vi.fn(),
+  mockLogger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
+  configValues: {
+    notify: {
+      keyMode: 'test',
+      apiKey: 'TEST-KEY',
+      templates: { submissionConfirmation: 'test-template-id' }
     }
-  })
-)
+  }
+}))
 
-vi.mock('notifications-node-client', () => {
+vi.mock('#/services/notify/notify-api.js', () => {
   return {
-    NotifyClient: vi.fn(function () {
-      return { sendEmail: mockSendEmail, setProxy: mockSetProxy }
+    NotifyApiClient: vi.fn(function () {
+      return { sendEmail: mockSendEmail }
     })
   }
 })
@@ -52,8 +48,6 @@ let NotifySendError
 
 beforeEach(async () => {
   vi.resetModules()
-  mockSetProxy.mockClear()
-  configValues.httpProxy = ''
   configValues.notify.apiKey = 'TEST-KEY'
   configValues.notify.templates.submissionConfirmation = 'test-template-id'
   ;({ sendEmail, NotifySendError } =
@@ -88,26 +82,33 @@ describe('success', () => {
   })
 })
 
-describe('proxy', () => {
-  test('turns off the Notify client’s own proxying when a proxy is configured', async () => {
-    configValues.httpProxy = 'http://proxy.example:3128'
-    mockSendEmail.mockResolvedValue(successfulSendEmailMock)
-
-    await sendEmail(...emailArgs())
-
-    expect(mockSetProxy).toHaveBeenCalledWith(false)
-  })
-
-  test('leaves the client alone when no proxy is configured', async () => {
-    mockSendEmail.mockResolvedValue(successfulSendEmailMock)
-
-    await sendEmail(...emailArgs())
-
-    expect(mockSetProxy).not.toHaveBeenCalled()
-  })
-})
-
 describe('failure', () => {
+  test('throws when no API key is configured', async () => {
+    configValues.notify.apiKey = ''
+    vi.resetModules()
+    ;({ sendEmail } = await import('#/services/notify/notify.js'))
+
+    await expect(sendEmail(...emailArgs())).rejects.toThrow(
+      'No Notify API key configured'
+    )
+  })
+
+  test('puts the failure reason in the log message, or none when there is no message', async () => {
+    mockSendEmail.mockRejectedValueOnce(new Error('write EPROTO wrong version'))
+    await expect(sendEmail(...emailArgs())).rejects.toThrow()
+    expect(mockLogger.error).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining('reason=write EPROTO wrong version')
+    )
+
+    mockSendEmail.mockRejectedValueOnce({})
+    await expect(sendEmail(...emailArgs())).rejects.toThrow()
+    expect(mockLogger.error).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining('reason=none')
+    )
+  })
+
   test('rejects with the status and errors when Notify refuses the email (400)', async () => {
     mockSendEmail.mockRejectedValue(notifyRejectionMock())
 
